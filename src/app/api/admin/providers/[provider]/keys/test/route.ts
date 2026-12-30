@@ -222,7 +222,12 @@ export async function POST(request: NextRequest, { params }: { params: Params })
 
       if (upstreamResponse.ok && parsed && isValidTestPayload(provider, parsed)) {
         if (!customPrompt) {
-          return Response.json({ valid: true });
+          return Response.json({
+            valid: true,
+            model: targetModel,
+            ...(url === fallbackUrl ? { baseUrl: url.slice(0, -'/chat/completions'.length) } : {}),
+            userAgent: userAgent ?? null,
+          });
         }
         let reply: string | undefined;
         if (provider.headerFormat === 'anthropic' && Array.isArray(parsed.content)) {

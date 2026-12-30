@@ -51,6 +51,17 @@ afterEach(() => {
 });
 
 describe('Multi-relay model pool, Tier routing & provider pinning', () => {
+  it('does not strip a real model namespace matching a provider', () => {
+    const id = 'site_a/Chat';
+    const all = {
+      site_a: makeProvider({ name: 'site_a' }),
+      proxy: makeProvider({ name: 'proxy', models: [{ id, displayName: id, contextWindow: 8192 }] }),
+    };
+    expect(parsePinnedProviderModel(id, all).modelName).toBe(id);
+    expect(resolveCandidateProvidersFromData(id, all).candidates[0].name).toBe('proxy');
+    expect(parsePinnedProviderModel('site_a::Chat', all).pinnedProvider?.name).toBe('site_a');
+  });
+
   it('orders same-model relays by Tier ascending (1 -> 2 -> 3) and skips disabled providers', () => {
     const all: Record<string, ProviderConfig> = {
       official: makeProvider({ name: 'official', tier: 3, isCustom: false }),

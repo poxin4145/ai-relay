@@ -408,13 +408,10 @@ export function buildDraftProvider(input: {
 
 export const buildDraftProviderFromForm = buildDraftProvider;
 
-export function validateApiKeyInput(apiKey: string, minLength = 20): string | null {
+export function validateApiKeyInput(apiKey: string): string | null {
   const trimmed = apiKey.trim();
   if (!trimmed) {
     return 'missing-api-key';
-  }
-  if (minLength > 0 && trimmed.length < minLength) {
-    return 'api-key-too-short';
   }
   if (/\s/.test(trimmed)) {
     return 'api-key-has-space';
@@ -445,13 +442,11 @@ export function validateDraftProvider(provider: DraftProviderPayload): string | 
  */
 export function formatValidationError(
   code: string | null | undefined,
-  lang: 'zh' | 'en',
-  minLength = 20
+  lang: 'zh' | 'en'
 ): string {
   if (!code) return '';
   const zh: Record<string, string> = {
     'missing-api-key': '请先粘贴 API Key',
-    'api-key-too-short': `API Key 长度不足（至少 ${minLength} 位），请检查是否复制完整`,
     'api-key-has-space': 'API Key 中不能包含空格或换行，请检查粘贴内容',
     'invalid-provider-id': '供应商 ID 仅支持英文字母、数字和下划线（可在高级设置中调整）',
     'missing-display-name': '请填写供应商名称',
@@ -460,7 +455,6 @@ export function formatValidationError(
   };
   const en: Record<string, string> = {
     'missing-api-key': 'Please paste an API Key first.',
-    'api-key-too-short': `API Key looks too short (minimum ${minLength} characters). Make sure you copied the full key.`,
     'api-key-has-space': 'API Key cannot contain spaces or line breaks.',
     'invalid-provider-id': 'Provider ID must contain only letters, numbers, and underscores (see Advanced Settings).',
     'missing-display-name': 'Please enter a provider name.',

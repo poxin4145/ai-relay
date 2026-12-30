@@ -1474,7 +1474,8 @@ export async function deleteKeyMeta(providerName: string, keyHash: string): Prom
  */
 export function tryDecodeBase64(str: string): string {
   const trimmed = str.trim();
-  if (/^[A-Za-z0-9+/=\s]+$/.test(trimmed)) {
+  // Short literal tokens can accidentally decode to printable text.
+  if (trimmed.length >= 20 && /^[A-Za-z0-9+/=\s]+$/.test(trimmed)) {
     try {
       const decoded = Buffer.from(trimmed, 'base64').toString('utf8');
       if (/^[\x20-\x7E\t\r\n]+$/.test(decoded) && decoded.trim().length > 0) {

@@ -9,6 +9,7 @@ import { NextRequest } from 'next/server';
 import { getAllProviders, resolveModelAlias } from '@/lib/providers';
 import { getModelAliasConfig } from '@/lib/admin/admin-config';
 import { getKeyPool, getKeyPoolStats, validateAuth } from '@/lib/relay';
+import { catalogModels } from '@/lib/providers/catalog';
 import type { ModelInfo } from '@/lib/providers/types';
 
 export const runtime = 'nodejs';
@@ -29,30 +30,21 @@ async function findModel(modelId: string): Promise<(ModelInfo & { owned_by: stri
     return null;
   }
 
+  const entries = Object.entries(allProviders).sort(([, a], [, b]) =>
+    Number(!!b.isCustom) - Number(!!a.isCustom));
+  let fallback = null;
   for (const targetId of modelId === resolvedId ? [modelId] : [modelId, resolvedId]) {
-    for (const [providerId, config] of Object.entries(allProviders)) {
-      if (config.models) {
-        const found = config.models.find((m) => m.id === targetId);
-        if (found) {
-          // Only initialize the key pool for the single matching provider (avoid 16+ KV reads).
-          await getKeyPool(config);
-          const poolStats = getKeyPoolStats();
-          const configured = config.envKeyField
-            ? (!!process.env[config.envKeyField] || (poolStats[providerId]?.total > 0))
-            : (poolStats[providerId]?.total > 0);
-          const hasKeys = (poolStats[providerId]?.available || 0) > 0;
-          return {
-            ...found,
-            id: modelId,
-            owned_by: providerId,
-            configured: configured && hasKeys,
-          };
-        }
-      }
+    for (const [providerId, config] of entries) {
+      const found = catalogModels(config).find(m => m.id === targetId);
+      if (!found) continue;
+      await getKeyPool(config);
+      const configured = (getKeyPoolStats()[providerId]?.available ?? 0) > 0;
+      const result = { ...found, id: modelId, owned_by: providerId, configured };
+      if (configured) return result;
+      fallback ??= result;
     }
   }
-
-  return null;
+  return fallback;
 }
 
 /**

@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import StepperIndicator from '@/app/admin/components/StepperIndicator';
-import CustomProviderModal from '@/app/admin/components/CustomProviderModal';
+import CustomProviderModal, { includeVerifiedModel } from '@/app/admin/components/CustomProviderModal';
 import KeysTab from '@/app/admin/components/KeysTab';
 import ProviderConfigEditor from '@/app/admin/components/ProviderConfigEditor';
 import { getProviderStatusView } from '@/app/admin/components/ProviderTable';
@@ -71,8 +71,14 @@ describe('iteration one provider CRUD UI helpers', () => {
   it('validates API key input before running connectivity test', () => {
     expect(validateApiKeyInput('sk-1234567890abcdef1234')).toBeNull();
     expect(validateApiKeyInput('')).toBe('missing-api-key');
-    expect(validateApiKeyInput('short')).toBe('api-key-too-short');
+    expect(validateApiKeyInput('x')).toBeNull();
     expect(validateApiKeyInput('sk-has whitespace 1234567890')).toBe('api-key-has-space');
+  });
+
+  it('registers the verified ID even if discovery was empty and keeps metadata on duplicates', () => {
+    const saved = includeVerifiedModel([], 'my-test-model');
+    expect(saved[0].id).toBe('my-test-model');
+    expect(includeVerifiedModel(saved, 'my-test-model')).toBe(saved);
   });
 
   it('renders template-first custom provider modal with three-step flow and connectivity actions', () => {
@@ -268,7 +274,6 @@ describe('iteration one provider CRUD UI helpers', () => {
 
   it('maps validation slugs to actionable zh and en messages', () => {
     expect(formatValidationError('missing-api-key', 'zh')).toContain('API Key');
-    expect(formatValidationError('api-key-too-short', 'zh', 16)).toContain('16');
     expect(formatValidationError('invalid-base-url', 'en')).toContain('https://');
     expect(formatValidationError('invalid-base-url', 'en')).toContain('Ollama');
   });

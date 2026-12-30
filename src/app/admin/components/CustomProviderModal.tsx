@@ -42,6 +42,11 @@ interface CustomProviderModalProps {
 
 const NON_CHAT_MODEL_PATTERN = /(embed|rerank|whisper|tts|audio|speech|transcribe|dall-e|image|vision-preview|moderation|flux|stable-diffusion|midjourney|cogview|wanx)/i;
 
+export function includeVerifiedModel<T extends { id?: string }>(models: T[], id?: string) {
+  if (!id || models.some(m => m.id === id)) return models;
+  return [...models, inferModelMetadata(id)];
+}
+
 function pickBestTestModel(models: Array<{ id?: string }>): string | undefined {
   const valid = models.map((m) => (typeof m?.id === 'string' ? m.id.trim() : '')).filter(Boolean);
   if (valid.length === 0) return undefined;
@@ -452,7 +457,6 @@ export default function CustomProviderModal({
     setFormModels([]);
   };
 
-  const minKeyLen = isOllama ? 0 : (data?.config?.apiKeyMinLength ?? 20);
   const normalizedBaseUrl = normalizeUserBaseUrlInput(formBaseUrl);
 
   // Resolve effective ID, display name, and prefixes smoothly for draft operations
@@ -493,7 +497,6 @@ export default function CustomProviderModal({
   });
 
   const providerValidation = validateDraftProvider(draftProvider);
-  const apiKeyValidation = validateApiKeyInput(apiKeyValue, minKeyLen);
 
   // Dynamic 3-step indicator reflecting actual progress
   const currentStep = isEditingExisting
@@ -565,16 +568,16 @@ export default function CustomProviderModal({
   } | null> => {
     if (!onFetchProviderModels) return null;
     if (!isAllowedBaseUrl(normalizedBaseUrl)) {
-      const msg = formatValidationError('invalid-base-url', lang, minKeyLen);
+      const msg = formatValidationError('invalid-base-url', lang);
       setModelFetchState({ status: 'error', message: msg });
       setFormError(msg);
       return null;
     }
 
     const keyToUse = resolveKeyForTest();
-    if (!keyToUse || (!isOllama && !keyToUse.startsWith('hash:') && validateApiKeyInput(keyToUse, minKeyLen))) {
-      const code = !keyToUse ? 'missing-api-key' : validateApiKeyInput(keyToUse, minKeyLen);
-      const msg = formatValidationError(code, lang, minKeyLen);
+    if (!keyToUse || (!isOllama && !keyToUse.startsWith('hash:') && validateApiKeyInput(keyToUse))) {
+      const code = !keyToUse ? 'missing-api-key' : validateApiKeyInput(keyToUse);
+      const msg = formatValidationError(code, lang);
       setModelFetchState({ status: 'error', message: msg });
       setFormError(msg);
       return null;
@@ -639,16 +642,16 @@ export default function CustomProviderModal({
     setCanForceSaveAfterTestFail(false);
 
     if (providerValidation && !isAddingKeyOnlyToBuiltIn) {
-      const msg = formatValidationError(providerValidation, lang, minKeyLen);
+      const msg = formatValidationError(providerValidation, lang);
       setTestState({ status: 'error', message: msg });
       setFormError(msg);
       return;
     }
 
     const keyToUse = resolveKeyForTest();
-    if (!keyToUse || (!isOllama && !keyToUse.startsWith('hash:') && validateApiKeyInput(keyToUse, minKeyLen))) {
-      const code = !keyToUse ? 'missing-api-key' : validateApiKeyInput(keyToUse, minKeyLen);
-      const msg = formatValidationError(code, lang, minKeyLen);
+    if (!keyToUse || (!isOllama && !keyToUse.startsWith('hash:') && validateApiKeyInput(keyToUse))) {
+      const code = !keyToUse ? 'missing-api-key' : validateApiKeyInput(keyToUse);
+      const msg = formatValidationError(code, lang);
       setTestState({ status: 'error', message: msg });
       setFormError(msg);
       return;
@@ -673,7 +676,13 @@ export default function CustomProviderModal({
         }
       }
 
-      await onTestCustomProvider(candidateDraft, keyToUse, modelToTest || undefined);
+      const verified = await onTestCustomProvider(candidateDraft, keyToUse, modelToTest || undefined);
+      if (!isAddingKeyOnlyToBuiltIn && verified?.valid) {
+        if (verified.baseUrl) setFormBaseUrl(verified.baseUrl);
+        if (verified.userAgent !== undefined) setFormUserAgent(verified.userAgent ?? '');
+        const id = verified.model || modelToTest;
+        if (id) setFormModels(prev => includeVerifiedModel(prev, id));
+      }
       setTestState({ status: 'success', message: isZh ? '连通性测试通过，密钥可用！' : 'Connection verified — API key works!' });
     } catch (error: any) {
       const errMsg = error?.message || (isZh ? '连通性测试失败' : 'Connectivity test failed');
@@ -694,19 +703,19 @@ export default function CustomProviderModal({
 
     if (!isAddingKeyOnlyToBuiltIn) {
       if (!isAllowedBaseUrl(finalBaseUrl)) {
-        const msg = formatValidationError('invalid-base-url', lang, minKeyLen);
+        const msg = formatValidationError('invalid-base-url', lang);
         setFormError(msg);
         baseUrlInputRef.current?.focus();
         return;
       }
       if (!resolvedIdentity.id || !/^[a-zA-Z0-9_]+$/.test(resolvedIdentity.id)) {
-        const msg = formatValidationError('invalid-provider-id', lang, minKeyLen);
+        const msg = formatValidationError('invalid-provider-id', lang);
         setFormError(msg);
         setAdvancedOpen(true);
         return;
       }
       if (!resolvedIdentity.displayName) {
-        const msg = formatValidationError('missing-display-name', lang, minKeyLen);
+        const msg = formatValidationError('missing-display-name', lang);
         setFormError(msg);
         return;
       }
@@ -720,17 +729,17 @@ export default function CustomProviderModal({
     // When onboarding a built-in provider, require an API key
     if (isAddingKeyOnlyToBuiltIn) {
       const firstLine = trimmedKey.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0] || '';
-      const keyErr = validateApiKeyInput(firstLine, minKeyLen);
+      const keyErr = validateApiKeyInput(firstLine);
       if (keyErr) {
-        setFormError(formatValidationError(keyErr, lang, minKeyLen));
+        setFormError(formatValidationError(keyErr, lang));
         apiKeyInputRef.current?.focus();
         return;
       }
     } else if (verifyBeforeSave && !isEditingExisting && !isOllama) {
       const firstLine = trimmedKey.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0] || '';
-      const keyErr = validateApiKeyInput(firstLine, minKeyLen);
+      const keyErr = validateApiKeyInput(firstLine);
       if (keyErr) {
-        setFormError(formatValidationError(keyErr, lang, minKeyLen));
+        setFormError(formatValidationError(keyErr, lang));
         apiKeyInputRef.current?.focus();
         return;
       }
@@ -772,7 +781,7 @@ export default function CustomProviderModal({
         if (formHeaderFormat === 'openai') {
           prefixesToSave = [...DEFAULT_NEWAPI_MODEL_PREFIXES];
         } else {
-          const msg = formatValidationError('missing-model-prefixes', lang, minKeyLen);
+          const msg = formatValidationError('missing-model-prefixes', lang);
           setFormError(msg);
           setAdvancedOpen(true);
           setSaving(false);
@@ -804,7 +813,12 @@ export default function CustomProviderModal({
         const testModel = testModelId.trim() || pickBestTestModel(modelsToSave);
         setTestState({ status: 'testing', message: isZh ? '正在验证密钥连通性...' : 'Verifying API key...' });
         try {
-          await onTestCustomProvider(payloadToSave, firstKeyLine, testModel || undefined);
+          const verified = await onTestCustomProvider(payloadToSave, firstKeyLine, testModel || undefined);
+          if (!isAddingKeyOnlyToBuiltIn && verified?.valid) {
+            if (verified.baseUrl) payloadToSave.baseUrl = verified.baseUrl;
+            if (verified.userAgent !== undefined) payloadToSave.userAgent = verified.userAgent ?? undefined;
+            payloadToSave.models = includeVerifiedModel(payloadToSave.models, verified.model || testModel);
+          }
           setTestState({ status: 'success', message: isZh ? '验证通过，正在保存...' : 'Verified! Saving...' });
         } catch (err: any) {
           const errMsg = err?.message || (isZh ? '连通性验证失败' : 'Verification failed');
@@ -848,10 +862,10 @@ export default function CustomProviderModal({
   const otherTemplates = PROVIDER_TEMPLATES.filter((item) => item.category === 'other');
 
   const inlineApiKeyError = touchedFields.apiKey && !isEditingExisting && !isOllama && apiKeyValue.trim()
-    ? formatValidationError(validateApiKeyInput(apiKeyValue.split(/\r?\n/)[0] || '', minKeyLen), lang, minKeyLen)
+    ? formatValidationError(validateApiKeyInput(apiKeyValue.split(/\r?\n/)[0] || ''), lang)
     : '';
   const inlineBaseUrlError = touchedFields.baseUrl && needsBaseUrlInMain && formBaseUrl.trim() && !isAllowedBaseUrl(normalizedBaseUrl)
-    ? formatValidationError('invalid-base-url', lang, minKeyLen)
+    ? formatValidationError('invalid-base-url', lang)
     : '';
 
   const renderTemplateChip = (template: ProviderTemplate) => {

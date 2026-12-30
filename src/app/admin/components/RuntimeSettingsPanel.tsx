@@ -23,7 +23,6 @@ interface RuntimeSettingsData {
   streamBytesPerToken?: number | null;
   keyPoolVersionCheckTtlMs?: number | null;
   selfHostedProbeIntervalMinutes?: number | null;
-  apiKeyMinLength?: number | null;
   updatedAt?: string;
 }
 
@@ -46,7 +45,6 @@ interface EnvDefaults {
   streamBytesPerToken: number;
   keyPoolVersionCheckTtlMs: number;
   selfHostedProbeIntervalMinutes: number;
-  apiKeyMinLength: number;
 }
 
 interface Props {
@@ -94,7 +92,6 @@ export default function RuntimeSettingsPanel({ apiKey, lang }: Props) {
   const [streamBytesPerToken, setStreamBytesPerToken] = useState('');
   const [keyPoolVersionCheckTtlMs, setKeyPoolVersionCheckTtlMs] = useState('');
   const [selfHostedProbeIntervalMinutes, setSelfHostedProbeIntervalMinutes] = useState('');
-  const [apiKeyMinLength, setApiKeyMinLength] = useState('');
 
   const isZh = lang === 'zh';
 
@@ -128,7 +125,6 @@ export default function RuntimeSettingsPanel({ apiKey, lang }: Props) {
       setStreamBytesPerToken(s.streamBytesPerToken !== undefined && s.streamBytesPerToken !== null ? String(s.streamBytesPerToken) : '');
       setKeyPoolVersionCheckTtlMs(s.keyPoolVersionCheckTtlMs !== undefined && s.keyPoolVersionCheckTtlMs !== null ? String(s.keyPoolVersionCheckTtlMs) : '');
       setSelfHostedProbeIntervalMinutes(s.selfHostedProbeIntervalMinutes !== undefined && s.selfHostedProbeIntervalMinutes !== null ? String(s.selfHostedProbeIntervalMinutes) : '');
-      setApiKeyMinLength(s.apiKeyMinLength !== undefined && s.apiKeyMinLength !== null ? String(s.apiKeyMinLength) : '');
     } finally {
       setLoading(false);
     }
@@ -164,7 +160,6 @@ export default function RuntimeSettingsPanel({ apiKey, lang }: Props) {
         streamBytesPerToken: streamBytesPerToken.trim() === '' ? null : Number(streamBytesPerToken.trim()),
         keyPoolVersionCheckTtlMs: keyPoolVersionCheckTtlMs.trim() === '' ? null : Number(keyPoolVersionCheckTtlMs.trim()),
         selfHostedProbeIntervalMinutes: selfHostedProbeIntervalMinutes.trim() === '' ? null : Number(selfHostedProbeIntervalMinutes.trim()),
-        apiKeyMinLength: apiKeyMinLength.trim() === '' ? null : Number(apiKeyMinLength.trim()),
       };
       const res = await fetch(adminApiUrl('/api/admin/settings'), {
         method: 'PUT',
@@ -626,18 +621,6 @@ export default function RuntimeSettingsPanel({ apiKey, lang }: Props) {
                 />
               </div>
 
-              <div>
-                <label style={labelStyle}>
-                  {isZh ? '管理台密钥最小长度' : 'Min Provider Key Length'}
-                </label>
-                <input
-                  type="number"
-                  value={apiKeyMinLength}
-                  onChange={(e) => setApiKeyMinLength(e.target.value)}
-                  placeholder={defaults ? `${isZh ? '默认' : 'Default'}: ${defaults.apiKeyMinLength}` : '20'}
-                  style={inputStyle}
-                />
-              </div>
             </div>
           </details>
 

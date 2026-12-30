@@ -25,6 +25,7 @@ type Params = Promise<{ provider: string }>;
 
 /** Mask an API key for safe display: show first 4 and last 4 chars */
 function maskKey(key: string): string {
+  if (key.length <= 8) return '***';
   if (key.length <= 12) return key.slice(0, 4) + '***';
   return key.slice(0, 4) + '***' + key.slice(-4);
 }

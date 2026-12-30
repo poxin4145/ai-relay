@@ -9,7 +9,7 @@ import { NextRequest } from 'next/server';
 import { getAllProviders } from '@/lib/providers';
 import { getModelAliasConfig } from '@/lib/admin/admin-config';
 import { getKeyPoolStats, initAllKeyPools, validateAuth } from '@/lib/relay';
-import { inferModelMetadata } from '@/lib/providers/model-metadata';
+import { catalogModels } from '@/lib/providers/catalog';
 import type { ModelInfo } from '@/lib/providers/types';
 
 export const runtime = 'nodejs';
@@ -25,37 +25,19 @@ async function getAllModels(): Promise<Array<ModelInfo & { owned_by: string; con
   await initAllKeyPools(allProviders);
   const poolStats = getKeyPoolStats();
 
-  const models: Array<ModelInfo & { owned_by: string; configured: boolean }> = [];
-
-  for (const [providerId, config] of Object.entries(allProviders)) {
-    const configured = config.envKeyField ? (!!process.env[config.envKeyField] || (poolStats[providerId]?.total > 0)) : (poolStats[providerId]?.total > 0);
-    const hasKeys = (poolStats[providerId]?.available || 0) > 0;
-
-    if (config.models && config.models.length > 0) {
-      // Use explicit model list
-      for (const model of config.models) {
-        models.push({
-          ...model,
-          owned_by: providerId,
-          configured: configured && hasKeys,
-        });
-      }
-    } else {
-      // Fallback: generate placeholder models from prefixes with inferred metadata
-      for (const prefix of config.modelPrefixes) {
-        const inferred = inferModelMetadata(`${prefix}default`, {
-          displayName: `${config.displayName} (${prefix}*)`,
-        });
-        models.push({
-          ...inferred,
-          owned_by: providerId,
-          configured: configured && hasKeys,
-        });
+  const models = new Map<string, ModelInfo & { owned_by: string; configured: boolean }>();
+  // Prefer custom metadata for duplicate IDs; never advertise a keyless provider.
+  const entries = Object.entries(allProviders).sort(([, a], [, b]) =>
+    Number(!!b.isCustom) - Number(!!a.isCustom));
+  for (const [providerId, config] of entries) {
+    if (!poolStats[providerId]?.available) continue;
+    for (const model of catalogModels(config)) {
+      if (!models.has(model.id)) {
+        models.set(model.id, { ...model, owned_by: providerId, configured: true });
       }
     }
   }
-
-  return models;
+  return [...models.values()];
 }
 
 /**
@@ -103,5 +85,5 @@ export async function GET(request: NextRequest) {
       pricing: model.pricing || null,
       configured: model.configured,
     })),
-  });
+  }, { headers: { 'Cache-Control': 'no-store' } });
 }

@@ -54,7 +54,7 @@ describe('admin provider key test', () => {
       params: Promise.resolve({ provider: 'newapi_root' }),
     });
 
-    expect(await res.json()).toEqual({ valid: true });
+    expect(await res.json()).toMatchObject({ valid: true, model: 'deepseek-v4-pro', userAgent: expect.stringContaining('Chrome/148') });
     expect(fetchMock).toHaveBeenNthCalledWith(1, 'https://example.com/v1/chat/completions', expect.objectContaining({
       headers: expect.objectContaining({ 'User-Agent': 'openai-python/2.40.0' }),
     }));
@@ -92,7 +92,7 @@ describe('admin provider key test', () => {
       params: Promise.resolve({ provider: 'newapi_root' }),
     });
 
-    expect(await res.json()).toEqual({ valid: true });
+    expect(await res.json()).toMatchObject({ valid: true, model: 'deepseek-v4-pro', baseUrl: 'https://example.com/v1' });
     expect(fetchMock).toHaveBeenNthCalledWith(1, 'https://example.com/chat/completions', expect.anything());
     expect(fetchMock).toHaveBeenNthCalledWith(4, 'https://example.com/v1/chat/completions', expect.anything());
   });

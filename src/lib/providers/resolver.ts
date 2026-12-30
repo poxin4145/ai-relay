@@ -283,6 +283,12 @@ export function parsePinnedProviderModel(
     const restModel = model.slice(slashIdx + 1).trim();
     const target = allProviders[candidateName];
     if (target && restModel) {
+      // A discovered model ID may itself start with a provider name.
+      // Keep the full ID for forwarding; `provider::model` still forces a pin.
+      const fullId = model.toLowerCase();
+      if (target.enabled !== false && Object.values(allProviders).some(p =>
+        p.enabled !== false && p.isCustom && p.models?.some(m => m.id.toLowerCase() === fullId)
+      )) return { pinnedProvider: null, modelName: model };
       const prefixWithSlash = `${candidateName.toLowerCase()}/`;
       const claimedByOther = Object.values(allProviders).some(
         (p) =>
