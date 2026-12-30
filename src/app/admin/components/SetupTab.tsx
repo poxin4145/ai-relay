@@ -408,7 +408,7 @@ export default function SetupTab({ embedded, t, lang = 'zh', apiKey = '', setupD
               <button
                 type="button"
                 className="tab-btn active"
-                onClick={() => (onQuickAddProvider ? onQuickAddProvider() : onOpenKeys(firstUnconfiguredProvider?.id || 'openai'))}
+                onClick={() => (onQuickAddProvider ? onQuickAddProvider() : onOpenKeys(firstUnconfiguredProvider?.id))}
                 style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem' }}
               >
                 {isZh ? '去添加 →' : 'Add Key →'}
@@ -417,7 +417,7 @@ export default function SetupTab({ embedded, t, lang = 'zh', apiKey = '', setupD
           </div>
           <div style={{ color: '#9ca3af', fontSize: '0.8rem', lineHeight: 1.45 }}>
             {step1Done
-              ? (isZh ? `已就绪 ${readyProviders.length} 个服务商（OpenAI / Claude / Gemini / DeepSeek / OpenRouter 等）。` : `${readyProviders.length} provider(s) ready with keys.`)
+              ? (isZh ? `已就绪 ${readyProviders.length} 个服务商。` : `${readyProviders.length} provider(s) ready with keys.`)
               : (isZh ? '添加任意一个 OpenAI / Claude / Gemini / DeepSeek / OpenRouter Key 即可开始使用。' : 'Add any OpenAI, Claude, Gemini, DeepSeek, or OpenRouter API key to start.')}
           </div>
         </div>
@@ -460,7 +460,7 @@ export default function SetupTab({ embedded, t, lang = 'zh', apiKey = '', setupD
             <button
               type="button"
               className="tab-btn active"
-              onClick={() => (onQuickAddProvider ? onQuickAddProvider() : onOpenKeys('openai'))}
+              onClick={() => (onQuickAddProvider ? onQuickAddProvider() : onOpenKeys())}
               style={{ padding: '0.4rem 0.85rem', fontSize: '0.82rem' }}
             >
               🔑 {isZh ? '添加第一个密钥' : 'Add First Key'}

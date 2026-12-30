@@ -1,3 +1,4 @@
+import './with-legacy-providers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { __adminConfigCacheForTests, createMemoryMockKV, getManagedKeys, getManagedKeysVersion, setManagedKeys } from '../lib/admin/admin-config';
 import { __usageStorageCacheForTests, getUsageSamplingInfo, KVUsageStorage } from '../lib/usage/storage/kv-storage';

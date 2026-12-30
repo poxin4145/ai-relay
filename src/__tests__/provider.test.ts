@@ -1,3 +1,4 @@
+import './with-legacy-providers';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { resolveProvider, resolveFallbackModel, resolveUpstreamModel, clearProvidersCache, normalizeUpstreamBase, getUpstreamUrl, getUpstreamCountTokensUrl, getUpstreamResponsesUrl } from '../lib/providers/resolver';
 import type { ProviderConfig } from '../lib/providers/types';

@@ -10,82 +10,10 @@ import {
 } from '@/app/admin/components/provider-templates';
 
 describe('provider templates', () => {
-  it('contains the required built-in provider templates including mainstream & local options', () => {
-    expect(PROVIDER_TEMPLATES.map((template) => template.id)).toEqual([
-      'openai',
-      'anthropic',
-      'google',
-      'openrouter',
-      'siliconflow',
-      'aliyun',
-      'volcengine',
-      'zhipu',
-      'baidu',
-      'xai',
-      'azure',
-      'mistral',
-      'groq',
-      'deepseek',
-      'ollama',
-      'custom',
-    ]);
-
-    // Verify Google Gemini uses the OpenAI-compatible /v1beta/openai endpoint
-    expect(findProviderTemplate('google')?.baseUrl).toBe(
-      'https://generativelanguage.googleapis.com/v1beta/openai'
-    );
-  });
-
-  it('prefills OpenAI template fields and env key naming', () => {
-    const template = findProviderTemplate('openai');
-    expect(template).toBeDefined();
-
-    const form = applyProviderTemplate(template!);
-
-    expect(form).toMatchObject({
-      id: 'openai',
-      displayName: 'OpenAI',
-      baseUrl: 'https://api.openai.com/v1',
-      headerFormat: 'openai',
-      envKeyField: 'OPENAI_KEYS',
-    });
-    expect(form.modelPrefixes).toContain('gpt-');
-    expect(form.modelPrefixes).toContain('text-embedding-');
-  });
-
-  it('prefills domestic provider templates', () => {
-    expect(applyProviderTemplate(findProviderTemplate('aliyun')!)).toMatchObject({
-      id: 'aliyun',
-      displayName: '阿里云通义',
-      baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-      headerFormat: 'openai',
-      envKeyField: 'ALIYUN_KEYS',
-      modelPrefixes: ['qwen-'],
-    });
-    expect(applyProviderTemplate(findProviderTemplate('baidu')!)).toMatchObject({
-      id: 'baidu',
-      displayName: '百度文心',
-      baseUrl: 'https://qianfan.baidubce.com/v2',
-      headerFormat: 'openai',
-      envKeyField: 'BAIDU_KEYS',
-      modelPrefixes: ['ernie-'],
-    });
-  });
-
-  it('keeps Azure fields editable by leaving URL and prefixes blank', () => {
-    const template = findProviderTemplate('azure');
-    expect(template).toBeDefined();
-
-    const form = applyProviderTemplate(template!);
-
-    expect(form).toMatchObject({
-      id: 'azure_openai',
-      displayName: 'Azure OpenAI',
-      baseUrl: '',
-      headerFormat: 'azure',
-      envKeyField: 'AZURE_OPENAI_KEYS',
-    });
-    expect(form.modelPrefixes).toEqual([]);
+  it('only offers an empty, manual upstream', () => {
+    expect(PROVIDER_TEMPLATES.map(t => t.id)).toEqual(['custom']);
+    expect(findProviderTemplate('openai')).toBeUndefined();
+    expect(applyProviderTemplate(PROVIDER_TEMPLATES[0])).toMatchObject({id:'',baseUrl:'',modelPrefixes:[]});
   });
 
   it('marks custom template as requiring the full manual form', () => {

@@ -22,7 +22,8 @@ import {
   normalizeImportedBaseUrl,
   resolveImportedProviderId,
 } from '../provider-import';
-import { formatTokenCountCompact, inferModelMetadata } from '@/lib/providers/model-metadata';
+import ModelPicker from './ModelPicker';
+import { inferModelMetadata } from '@/lib/providers/model-metadata';
 
 interface CustomProviderModalProps {
   data: AdminData;
@@ -128,8 +129,8 @@ export default function CustomProviderModal({
     () => (editingCustomProvider?.modelPrefixes || []).join(', ')
   );
   const [formUserAgent, setFormUserAgent] = useState<string>(() => editingCustomProvider?.userAgent || '');
-  const [formModels, setFormModels] = useState<any[]>(() => editingCustomProvider?.models || []);
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(() => (editingCustomProvider ? 'custom' : 'openai'));
+  const [formModels, setFormModels] = useState<any[]>(() => isImportDraft ? [] : editingCustomProvider?.models || []);
+  const [selectedTemplateId, setSelectedTemplateId] = useState('custom');
   const [apiKeyValue, setApiKeyValue] = useState<string>(() => (isImportDraft ? (editingCustomProvider?.apiKey || '') : ''));
   const [showApiKey, setShowApiKey] = useState(false);
   const [selectedKeyHash, setSelectedKeyHash] = useState('');
@@ -150,7 +151,7 @@ export default function CustomProviderModal({
     status: 'idle',
     message: '',
   });
-  const [fetchedProviderModels, setFetchedProviderModels] = useState<any[]>([]);
+  const [fetchedProviderModels, setFetchedProviderModels] = useState<any[]>(() => editingCustomProvider?.models || []);
 
   const existingProviders = useMemo(() => data?.providers || [], [data?.providers]);
   const selectedTemplate = useMemo(
@@ -158,31 +159,12 @@ export default function CustomProviderModal({
     [selectedTemplateId]
   );
 
-  const matchingBuiltInProvider = useMemo(() => {
-    if (isEditingExisting || isImportDraft) return null;
-    const match = existingProviders.find((p) => p.id === formId.trim() && !p.isCustom);
-    return match || null;
-  }, [existingProviders, formId, isEditingExisting, isImportDraft]);
-
-  // User is adding a key to a built-in provider without modifying its endpoint/models/headers
-  const isAddingKeyOnlyToBuiltIn = useMemo(() => {
-    if (!matchingBuiltInProvider || selectedTemplate.isCustom) return false;
-    const baseSame =
-      !matchingBuiltInProvider.baseUrl ||
-      formBaseUrl.trim().replace(/\/+$/, '') === matchingBuiltInProvider.baseUrl.trim().replace(/\/+$/, '');
-    const formatSame = !matchingBuiltInProvider.headerFormat || formHeaderFormat === matchingBuiltInProvider.headerFormat;
-    const uaEmpty = !formUserAgent.trim();
-    const noCustomModels = formModels.length === 0;
-    return baseSame && formatSame && uaEmpty && noCustomModels;
-  }, [matchingBuiltInProvider, selectedTemplate.isCustom, formBaseUrl, formHeaderFormat, formUserAgent, formModels.length]);
-
   const needsBaseUrlInMain = isEditingExisting || isImportDraft || Boolean(selectedTemplate.requiresBaseUrl);
   const needsDisplayNameInMain = isEditingExisting || isImportDraft || Boolean(selectedTemplate.isCustom);
   const showModelsInMain =
     isEditingExisting ||
     isImportDraft ||
-    (!isAddingKeyOnlyToBuiltIn &&
-      (Boolean(selectedTemplate.isCustom) || formModels.length > 0 || fetchedProviderModels.length > 0));
+    ((Boolean(selectedTemplate.isCustom) || formModels.length > 0 || fetchedProviderModels.length > 0));
   const isOllama = selectedTemplate.id === 'ollama' || selectedTemplate.keyOptional;
 
   const invalidateProbe = () => {
@@ -198,7 +180,7 @@ export default function CustomProviderModal({
   const resetSource = (credentialOnly = false) => {
     invalidateProbe();
     // Rotating a key on an existing provider should not erase its saved catalog.
-    if (credentialOnly && isEditingExisting) return;
+    if (credentialOnly && isEditingExisting) { setFetchedProviderModels(formModels); return; }
     selectionEdited.current = false;
     manualPrefixes.current = false;
     setFormModels([]);
@@ -277,16 +259,16 @@ export default function CustomProviderModal({
       setFormDisplayName(editingCustomProvider.displayName || editingCustomProvider.name || '');
       setFormBaseUrl(editingCustomProvider.baseUrl || '');
       setFormHeaderFormat(editingCustomProvider.headerFormat || 'openai');
-      setFormModelPrefixes((editingCustomProvider.modelPrefixes || []).join(', '));
+      setFormModelPrefixes((isImportDraft ? [] : editingCustomProvider.modelPrefixes || []).join(', '));
       setFormUserAgent(editingCustomProvider.userAgent || '');
-      setFormModels(editingCustomProvider.models || []);
-      setFetchedProviderModels([]);
+      setFormModels(isImportDraft ? [] : editingCustomProvider.models || []);
+      setFetchedProviderModels(editingCustomProvider.models || []);
       setIdTouchedManually(true);
       setNameTouchedManually(true);
       setAdvancedOpen(isEditingExisting);
 
       const existingModels = editingCustomProvider.models || [];
-      setTestModelId(pickBestTestModel(existingModels) || '');
+      setTestModelId(isImportDraft ? '' : pickBestTestModel(existingModels) || '');
     } else if (initialTemplateId === '__import__') {
       const defaultTemplate = PROVIDER_TEMPLATES[0];
       applyTemplateToForm(defaultTemplate);
@@ -466,57 +448,11 @@ export default function CustomProviderModal({
     }
   };
 
-  // Model helper callbacks (metadata such as contextWindow/maxOutput/vision/tools is auto-inferred)
-  const handleFormAddModel = () => {
-    setFormModels([
-      ...formModels,
-      {
-        id: '',
-        displayName: '',
-        contextWindow: 128000,
-        maxOutput: 16384,
-        supportsStream: true,
-        supportsVision: false,
-        supportsTools: true,
-      },
-    ]);
-  };
-
-  const handleFormUpdateModel = (index: number, fields: any) => {
-    if (typeof fields.id === 'string') changeSelection();
-    const updated = [...formModels];
-    const current = updated[index];
-    const next = { ...current, ...fields };
-    // Re-infer metadata automatically whenever the model ID changes
-    if (typeof fields.id === 'string' && fields.id.trim()) {
-      const inferred = inferModelMetadata(fields.id, {
-        displayName: next.displayName && next.displayName !== current.id ? next.displayName : undefined,
-      });
-      updated[index] = {
-        ...inferred,
-        displayName: next.displayName && next.displayName !== current.id ? next.displayName : '',
-      };
-    } else {
-      updated[index] = next;
-    }
-    setFormModels(updated);
-  };
-
-  const handleFormRemoveModel = (index: number) => {
-    changeSelection();
-    setFormModels(formModels.filter((_, i) => i !== index));
-  };
-
-  const handleFormClearModels = () => {
-    changeSelection();
-    setFormModels([]);
-  };
-
   const normalizedBaseUrl = normalizeUserBaseUrlInput(formBaseUrl);
 
   // Resolve effective ID, display name, and prefixes smoothly for draft operations
   const resolvedIdentity = useMemo(() => {
-    if (!isEditingExisting && !isAddingKeyOnlyToBuiltIn && !idTouchedManually && formId.trim() &&
+    if (!isEditingExisting && !idTouchedManually && formId.trim() &&
         existingProviders.some(p => p.id === formId.trim())) {
       return { id: resolveImportedProviderId(formId, existingProviders), displayName: formDisplayName.trim() };
     }
@@ -531,19 +467,16 @@ export default function CustomProviderModal({
       id: formId.trim(),
       displayName: formDisplayName.trim(),
     };
-  }, [isEditingExisting, isAddingKeyOnlyToBuiltIn, idTouchedManually, selectedTemplate.isCustom, normalizedBaseUrl, formDisplayName, formId, existingProviders]);
+  }, [isEditingExisting, idTouchedManually, selectedTemplate.isCustom, normalizedBaseUrl, formDisplayName, formId, existingProviders]);
 
   const effectivePrefixesText = useMemo(() => {
     if (formModelPrefixes.trim()) return formModelPrefixes;
     if (formModels.length > 0) {
       return deriveModelPrefixesFromModels(formModels).join(', ');
     }
-    // For custom OpenAI-compatible relays without prefixes yet, provide sensible fallback defaults
-    if (selectedTemplate.isCustom && formHeaderFormat === 'openai' && normalizedBaseUrl) {
-      return DEFAULT_NEWAPI_MODEL_PREFIXES.join(', ');
-    }
+    if (testModelId.trim()) return testModelId.trim();
     return '';
-  }, [formModelPrefixes, formModels, selectedTemplate.isCustom, formHeaderFormat, normalizedBaseUrl]);
+  }, [formModelPrefixes, formModels, testModelId]);
 
   const draftProvider = buildDraftProviderFromForm({
     id: resolvedIdentity.id,
@@ -567,9 +500,9 @@ export default function CustomProviderModal({
         : 0;
 
   const helperText = {
-    chooseTemplate: isZh ? '选择模板' : 'Choose template',
+    chooseTemplate: isZh ? '填写地址' : 'Endpoint',
     configureKey: isZh ? '配置密钥' : 'Configure key',
-    testAndSave: isZh ? '测试保存' : 'Test & save',
+    testAndSave: isZh ? '选择模型' : 'Models',
     apiKey: 'API Key',
     connectivityTest: isZh ? '连通性测试' : 'Connectivity test',
     fetchModels: t.fetchModels || (isZh ? '从供应商拉取' : 'Fetch from provider'),
@@ -578,38 +511,6 @@ export default function CustomProviderModal({
     addAllFetchedModels: t.addAllFetchedModels || (isZh ? '一键添加全部' : 'Add all'),
     removeAllFetchedModels: t.removeAllFetchedModels || (isZh ? '取消全部' : 'Remove all'),
     clearAllModels: t.clearAllModels || (isZh ? '一键删除全部' : 'Delete all'),
-  };
-
-  const normalizeFetchedModel = (model: any) => inferModelMetadata(String(model?.id || ''), model);
-
-  const handleToggleFetchedModel = (model: any) => {
-    changeSelection();
-    if (!model?.id) return;
-    setFormModels((current) => {
-      if (current.some((item) => item.id === model.id)) {
-        return current.filter((item) => item.id !== model.id);
-      }
-      return [...current, normalizeFetchedModel(model)].sort((a, b) => String(a.id).localeCompare(String(b.id)));
-    });
-  };
-
-  const handleAddAllFetchedModels = () => {
-    changeSelection();
-    setFormModels((current) => {
-      const existing = new Map(current.map((model) => [model.id, model]));
-      for (const model of fetchedProviderModels) {
-        if (!model?.id || existing.has(model.id)) continue;
-        existing.set(model.id, normalizeFetchedModel(model));
-      }
-      return Array.from(existing.values()).sort((a, b) => String(a.id).localeCompare(String(b.id)));
-    });
-  };
-
-  const handleRemoveAllFetchedModels = () => {
-    changeSelection();
-    if (fetchedProviderModels.length === 0) return;
-    const fetchedIds = new Set(fetchedProviderModels.map((model) => model.id));
-    setFormModels((current) => current.filter((model) => !fetchedIds.has(model.id)));
   };
 
   const resolveKeyForTest = (): string => {
@@ -623,7 +524,7 @@ export default function CustomProviderModal({
     return firstLine;
   };
 
-  const handleFetchProviderModels = async (autoAddDiscovered = false): Promise<{
+  const handleFetchProviderModels = async (): Promise<{
     models: any[];
     baseUrl?: string;
     userAgent?: string | null;
@@ -668,12 +569,6 @@ export default function CustomProviderModal({
         setFormUserAgent(typeof result.userAgent === 'string' && result.userAgent.trim() ? result.userAgent.trim() : '');
       }
 
-      if (models.length > 0 && autoAddDiscovered && !isEditingExisting && !selectionEdited.current) {
-        setFormModels(models.map(normalizeFetchedModel));
-        if (!manualPrefixes.current) setFormModelPrefixes(deriveModelPrefixesFromModels(models).join(', '));
-        setTestModelId(pickBestTestModel(models) || '');
-      }
-
       setModelFetchState({
         status: 'success',
         message: isZh ? `已拉取 ${models.length} 个可用模型` : `Discovered ${models.length} models`,
@@ -699,7 +594,7 @@ export default function CustomProviderModal({
     setFormError('');
     setCanForceSaveAfterTestFail(false);
 
-    if (providerValidation && !isAddingKeyOnlyToBuiltIn) {
+    if (providerValidation && providerValidation !== 'missing-model-prefixes') {
       const msg = formatValidationError(providerValidation, lang);
       setTestState({ status: 'error', message: msg });
       setFormError(msg);
@@ -717,34 +612,22 @@ export default function CustomProviderModal({
 
     setTestState({ status: 'testing', message: isZh ? '正在检测连通性...' : 'Testing connection...' });
     try {
-      let modelToTest = testModelId.trim() || pickBestTestModel(formModels);
-      let candidateDraft = { ...draftProvider };
-
-      // For non-built-in presets / custom relays with no explicit model yet, auto-discover models first so we test a real model ID
-      if (!modelToTest && selectionEdited.current) {
-        throw new Error(isZh ? '请先选择要测试的模型' : 'Select a model to test');
-      }
-      if (!modelToTest && !isAddingKeyOnlyToBuiltIn && onFetchProviderModels) {
-        const discovered = await handleFetchProviderModels(true);
+      const modelToTest = testModelId.trim() || pickBestTestModel(formModels);
+      const candidateDraft = draftProvider;
+      if (!modelToTest) {
+        if (!fetchedProviderModels.length) await handleFetchProviderModels();
         if (source !== revision.current) return;
-        if (discovered?.models?.length) {
-          modelToTest = pickBestTestModel(discovered.models);
-          candidateDraft = {
-            ...candidateDraft,
-            baseUrl: discovered.baseUrl || candidateDraft.baseUrl,
-            userAgent: discovered.userAgent ?? candidateDraft.userAgent,
-            models: discovered.models.map(normalizeFetchedModel),
-          };
-        }
+        setTestState({status:'idle',message:''});
+        setFormError(isZh ? '请选择模型或填写模型 ID' : 'Select or enter a model ID');
+        return;
       }
-
       const verified = await onTestCustomProvider(candidateDraft, keyToUse, modelToTest || undefined);
       if (source !== revision.current) return;
-      if (!isAddingKeyOnlyToBuiltIn && verified?.valid) {
+      if (verified?.valid) {
         if (verified.baseUrl) setFormBaseUrl(verified.baseUrl);
         if (verified.userAgent !== undefined) setFormUserAgent(verified.userAgent ?? '');
         const id = verified.model || modelToTest;
-        if (id) setFormModels(prev => includeVerifiedModel(prev, id));
+        if (id) setFormModels(prev => prev.length ? prev : includeVerifiedModel(prev, id));
       }
       setTestState({ status: 'success', message: isZh ? '连通性测试通过，密钥可用！' : 'Connection verified — API key works!' });
     } catch (error: any) {
@@ -767,7 +650,7 @@ export default function CustomProviderModal({
       setFormBaseUrl(finalBaseUrl);
     }
 
-    if (!isAddingKeyOnlyToBuiltIn) {
+    {
       if (!isAllowedBaseUrl(finalBaseUrl)) {
         const msg = formatValidationError('invalid-base-url', lang);
         setFormError(msg);
@@ -787,7 +670,7 @@ export default function CustomProviderModal({
       }
     }
 
-    if (!isEditingExisting && !isAddingKeyOnlyToBuiltIn && existingProviders.some(p => p.id === resolvedIdentity.id)) {
+    if (!isEditingExisting && existingProviders.some(p => p.id === resolvedIdentity.id)) {
       setFormError(isZh ? '供应商 ID 已存在，请换一个 ID 或编辑原供应商。' : 'Provider ID already exists. Choose another ID or edit the existing provider.');
       setAdvancedOpen(true);
       return;
@@ -801,16 +684,8 @@ export default function CustomProviderModal({
       ? trimmedKey
       : (!isEditingExisting && isOllama ? 'ollama' : '');
 
-    // When onboarding a built-in provider, require an API key
-    if (isAddingKeyOnlyToBuiltIn) {
-      const firstLine = trimmedKey.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0] || '';
-      const keyErr = validateApiKeyInput(firstLine);
-      if (keyErr) {
-        setFormError(formatValidationError(keyErr, lang));
-        apiKeyInputRef.current?.focus();
-        return;
-      }
-    } else if (verifyBeforeSave && !isEditingExisting && !isOllama) {
+
+    if (verifyBeforeSave && !isEditingExisting && !isOllama) {
       const firstLine = trimmedKey.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0] || '';
       const keyErr = validateApiKeyInput(firstLine);
       if (keyErr) {
@@ -822,48 +697,15 @@ export default function CustomProviderModal({
 
     setSaving(true);
     try {
-      let modelsToSave = [...formModels];
-      let baseUrlToSave = finalBaseUrl;
-      let userAgentToSave = formUserAgent.trim() || undefined;
-      let prefixesToSave = draftProvider.modelPrefixes;
-
-      // Auto-discover models for custom / non-built-in providers if they haven't been fetched yet and we have a key
-      if (
-        !isAddingKeyOnlyToBuiltIn &&
-        !isEditingExisting &&
-        !selectionEdited.current && modelsToSave.length === 0 &&
-        effectiveKeyToSave &&
-        onFetchProviderModels &&
-        (verifyBeforeSave || selectedTemplate.isCustom)
-      ) {
-        const discovered = await handleFetchProviderModels(true);
-        if (source !== revision.current) return;
-        if (discovered) {
-          if (discovered.baseUrl) baseUrlToSave = discovered.baseUrl;
-          if (discovered.userAgent !== undefined) {
-            userAgentToSave = discovered.userAgent || undefined;
-          }
-          if (discovered.models.length > 0) {
-            modelsToSave = discovered.models.map(normalizeFetchedModel);
-            const derived = deriveModelPrefixesFromModels(discovered.models);
-            if (derived.length > 0 && (selectedTemplate.isCustom || !formModelPrefixes.trim())) {
-              prefixesToSave = derived;
-            }
-          }
-        }
+      const modelsToSave = formModels.length ? formModels : (testModelId.trim() ? [inferModelMetadata(testModelId.trim())] : []);
+      if (!modelsToSave.length && !manualPrefixes.current && !(isEditingExisting && formModelPrefixes.trim())) {
+        if (!fetchedProviderModels.length && effectiveKeyToSave) await handleFetchProviderModels();
+        if (source === revision.current) setFormError(isZh ? '请选择模型或填写模型 ID' : 'Select or enter a model ID');
+        return;
       }
-
-      if (!isAddingKeyOnlyToBuiltIn && prefixesToSave.length === 0) {
-        if (formHeaderFormat === 'openai') {
-          prefixesToSave = [...DEFAULT_NEWAPI_MODEL_PREFIXES];
-        } else {
-          const msg = formatValidationError('missing-model-prefixes', lang);
-          setFormError(msg);
-          setAdvancedOpen(true);
-          setSaving(false);
-          return;
-        }
-      }
+      const prefixesToSave = formModelPrefixes.trim() ? draftProvider.modelPrefixes : deriveModelPrefixesFromModels(modelsToSave);
+      const baseUrlToSave = finalBaseUrl;
+      const userAgentToSave = formUserAgent.trim() || undefined;
 
       const payloadToSave: any = {
         createOnly: !isEditingExisting,
@@ -880,9 +722,7 @@ export default function CustomProviderModal({
       if (effectiveKeyToSave) {
         payloadToSave.apiKey = effectiveKeyToSave;
       }
-      if (isAddingKeyOnlyToBuiltIn) {
-        payloadToSave.addKeyOnlyToExisting = true;
-      }
+
 
       // Optional connectivity verification right before saving
       if (verifyBeforeSave && onTestCustomProvider && effectiveKeyToSave && !isOllama) {
@@ -892,10 +732,10 @@ export default function CustomProviderModal({
         try {
           const verified = await onTestCustomProvider(payloadToSave, firstKeyLine, testModel || undefined);
           if (source !== revision.current) return;
-          if (!isAddingKeyOnlyToBuiltIn && verified?.valid) {
+          if (verified?.valid) {
             if (verified.baseUrl) payloadToSave.baseUrl = verified.baseUrl;
             if (verified.userAgent !== undefined) payloadToSave.userAgent = verified.userAgent ?? undefined;
-            payloadToSave.models = includeVerifiedModel(payloadToSave.models, verified.model || testModel);
+            if (!payloadToSave.models.length) payloadToSave.models = includeVerifiedModel([], verified.model || testModel);
           }
           setTestState({ status: 'success', message: isZh ? '验证通过，正在保存...' : 'Verified! Saving...' });
         } catch (err: any) {
@@ -936,10 +776,6 @@ export default function CustomProviderModal({
 
   if (!customProviderModalOpen) return null;
 
-  const popularTemplates = PROVIDER_TEMPLATES.filter((item) => item.category === 'popular');
-  const cnTemplates = PROVIDER_TEMPLATES.filter((item) => item.category === 'cn');
-  const otherTemplates = PROVIDER_TEMPLATES.filter((item) => item.category === 'other');
-
   const inlineApiKeyError = touchedFields.apiKey && !isEditingExisting && !isOllama && apiKeyValue.trim()
     ? formatValidationError(validateApiKeyInput(apiKeyValue.split(/\r?\n/)[0] || ''), lang)
     : '';
@@ -947,353 +783,15 @@ export default function CustomProviderModal({
     ? formatValidationError('invalid-base-url', lang)
     : '';
 
-  const renderTemplateChip = (template: ProviderTemplate) => {
-    const selected = selectedTemplateId === template.id;
-    const alreadyConfigured = existingProviders.some((p) => p.id === template.name && p.keyCount > 0);
-    return (
-      <button
-        key={template.id}
-        type="button"
-        onClick={() => applyTemplateToForm(template)}
-        aria-pressed={selected}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '0.35rem',
-          textAlign: 'left',
-          padding: '0.42rem 0.62rem',
-          borderRadius: '9px',
-          border: selected ? '1px solid rgba(96, 165, 250, 0.85)' : '1px solid rgba(255, 255, 255, 0.08)',
-          background: selected ? 'rgba(37, 99, 235, 0.22)' : 'rgba(15, 23, 42, 0.55)',
-          color: selected ? '#fff' : '#d1d5db',
-          cursor: 'pointer',
-          fontSize: '0.8rem',
-          fontWeight: selected ? 700 : 500,
-          transition: 'all 0.15s ease',
-          minHeight: '34px',
-        }}
-        title={template.label}
-      >
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {isZh ? (template.shortLabel || template.label) : template.label}
-        </span>
-        {alreadyConfigured && (
-          <span
-            title={isZh ? '已配置密钥' : 'Has keys'}
-            style={{
-              width: '7px',
-              height: '7px',
-              borderRadius: '999px',
-              backgroundColor: '#34d399',
-              flexShrink: 0,
-            }}
-          />
-        )}
-      </button>
-    );
-  };
-
   const canVerifyAndSave = !isEditingExisting && !isOllama && Boolean(onTestCustomProvider);
 
-  const modelsListSection = (
-    <div
-      data-section="provider-models-list"
-      style={
-        showModelsInMain
-          ? {
-              flexShrink: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.6rem',
-              padding: '0.95rem',
-              borderRadius: '12px',
-              backgroundColor: 'rgba(15, 23, 42, 0.55)',
-              border: '1px solid rgba(255, 255, 255, 0.09)',
-            }
-          : {
-              borderTop: '1px solid rgba(255,255,255,0.08)',
-              paddingTop: '0.85rem',
-              marginTop: '0.2rem',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.55rem',
-            }
-      }
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem' }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-          <span style={{ fontWeight: 600, fontSize: '0.88rem', color: '#fff' }}>
-            {t.modelsList}
-          </span>
-          <span style={{
-            fontSize: '0.72rem',
-            color: formModels.length > 0 ? '#86efac' : '#94a3b8',
-            backgroundColor: formModels.length > 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(148, 163, 184, 0.12)',
-            border: formModels.length > 0 ? '1px solid rgba(16, 185, 129, 0.28)' : '1px solid rgba(148, 163, 184, 0.2)',
-            borderRadius: '999px',
-            padding: '0.08rem 0.45rem',
-            fontWeight: 600,
-          }}>
-            {formModels.length}
-          </span>
-        </div>
-        <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={() => void handleFetchProviderModels(false)}
-            disabled={modelFetchState.status === 'loading' || !onFetchProviderModels}
-            style={{
-              padding: '0.28rem 0.55rem',
-              borderRadius: '5px',
-              border: '1px solid rgba(16, 185, 129, 0.4)',
-              backgroundColor: 'rgba(16, 185, 129, 0.1)',
-              color: '#34d399',
-              cursor: modelFetchState.status === 'loading' ? 'not-allowed' : 'pointer',
-              fontSize: '0.76rem',
-              opacity: modelFetchState.status === 'loading' ? 0.6 : 1,
-            }}
-          >
-            {modelFetchState.status === 'loading' ? helperText.fetchingModels : helperText.fetchModels}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleFormAddModel}
-            style={{
-              padding: '0.28rem 0.55rem',
-              borderRadius: '5px',
-              border: '1px solid rgba(59, 130, 246, 0.4)',
-              backgroundColor: 'rgba(59, 130, 246, 0.1)',
-              color: '#60a5fa',
-              cursor: 'pointer',
-              fontSize: '0.76rem',
-            }}
-          >
-            {t.addModel}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleFormClearModels}
-            disabled={formModels.length === 0}
-            style={{
-              padding: '0.28rem 0.55rem',
-              borderRadius: '5px',
-              border: '1px solid rgba(239, 68, 68, 0.35)',
-              backgroundColor: 'rgba(239, 68, 68, 0.1)',
-              color: '#fca5a5',
-              cursor: formModels.length === 0 ? 'not-allowed' : 'pointer',
-              fontSize: '0.76rem',
-              opacity: formModels.length === 0 ? 0.55 : 1,
-            }}
-          >
-            {helperText.clearAllModels}
-          </button>
-        </div>
-      </div>
-
-      <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
-        {isZh
-          ? '✨ 上下文长度、最大输出及视觉/工具能力会按模型自动识别，无需手动填写。'
-          : '✨ Context window, max output, vision, and tool capabilities are auto-detected per model.'}
-      </div>
-
-      <div style={{
-        padding: '0.65rem',
-        borderRadius: '8px',
-        backgroundColor: 'rgba(16, 185, 129, 0.06)',
-        border: '1px solid rgba(16, 185, 129, 0.18)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '0.5rem',
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <span style={{ color: '#d1fae5', fontWeight: 700, fontSize: '0.8rem' }}>
-            {helperText.fetchedProviderModels}
-            {fetchedProviderModels.length > 0 ? ` (${fetchedProviderModels.length})` : ''}
-          </span>
-          <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
-            <button
-              type="button"
-              onClick={handleAddAllFetchedModels}
-              disabled={fetchedProviderModels.length === 0}
-              style={{
-                padding: '0.25rem 0.55rem',
-                borderRadius: '4px',
-                border: '1px solid rgba(16, 185, 129, 0.35)',
-                backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                color: '#6ee7b7',
-                cursor: fetchedProviderModels.length === 0 ? 'not-allowed' : 'pointer',
-                fontSize: '0.74rem',
-                opacity: fetchedProviderModels.length === 0 ? 0.55 : 1,
-              }}
-            >
-              {helperText.addAllFetchedModels}
-            </button>
-            <button
-              type="button"
-              onClick={handleRemoveAllFetchedModels}
-              disabled={fetchedProviderModels.length === 0}
-              style={{
-                padding: '0.25rem 0.55rem',
-                borderRadius: '4px',
-                border: '1px solid rgba(239, 68, 68, 0.32)',
-                backgroundColor: 'rgba(239, 68, 68, 0.09)',
-                color: '#fca5a5',
-                cursor: fetchedProviderModels.length === 0 ? 'not-allowed' : 'pointer',
-                fontSize: '0.74rem',
-                opacity: fetchedProviderModels.length === 0 ? 0.55 : 1,
-              }}
-            >
-              {helperText.removeAllFetchedModels}
-            </button>
-          </div>
-        </div>
-        {fetchedProviderModels.length > 0 ? (
-          <div style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '0.35rem',
-            maxHeight: '140px',
-            overflowY: 'auto',
-            paddingRight: '0.15rem',
-          }}>
-            {fetchedProviderModels.map((model) => {
-              const alreadyAdded = formModels.some((item) => item.id === model.id);
-              return (
-                <button
-                  key={model.id}
-                  type="button"
-                  onClick={() => handleToggleFetchedModel(model)}
-                  title={alreadyAdded
-                    ? (isZh ? `点击移除 ${model.id}` : `Click to remove ${model.id}`)
-                    : (isZh ? `点击添加 ${model.id}` : `Click to add ${model.id}`)}
-                  style={{
-                    padding: '0.2rem 0.48rem',
-                    borderRadius: '999px',
-                    border: alreadyAdded ? '1px solid rgba(16, 185, 129, 0.55)' : '1px solid rgba(255,255,255,0.08)',
-                    backgroundColor: alreadyAdded ? 'rgba(16, 185, 129, 0.14)' : 'rgba(15, 23, 42, 0.55)',
-                    color: alreadyAdded ? '#bbf7d0' : '#e5e7eb',
-                    cursor: 'pointer',
-                    fontSize: '0.72rem',
-                  }}
-                >
-                  {alreadyAdded ? `✓ ${model.id}` : model.id}
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div style={{ color: '#9ca3af', fontSize: '0.75rem' }}>
-            {isZh ? '点击“从供应商拉取”查看支持的模型。' : 'Click “Fetch from provider” to view supported models.'}
-          </div>
-        )}
-      </div>
-
-      {modelFetchState.message && (
-        <div style={{
-          fontSize: '0.76rem',
-          color: modelFetchState.status === 'error' ? '#fca5a5' : '#86efac',
-          backgroundColor: modelFetchState.status === 'error' ? 'rgba(239, 68, 68, 0.08)' : 'rgba(16, 185, 129, 0.08)',
-          border: `1px solid ${modelFetchState.status === 'error' ? 'rgba(239, 68, 68, 0.25)' : 'rgba(16, 185, 129, 0.25)'}`,
-          borderRadius: '6px',
-          padding: '0.4rem 0.6rem',
-        }}>
-          {modelFetchState.message}
-        </div>
-      )}
-
-      {formModels.length > 0 ? (
-        <div
-          data-section="provider-models-items"
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.5rem',
-          }}
-        >
-          {formModels.map((model, index) => {
-            const preview = model.id ? inferModelMetadata(model.id, model) : null;
-            return (
-              <div key={index} style={{
-                flexShrink: 0,
-                padding: '0.5rem 0.6rem',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(0,0,0,0.18)',
-                border: '1px solid rgba(255,255,255,0.05)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.32rem',
-              }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr auto', gap: '0.45rem', alignItems: 'center' }}>
-                  <input
-                    type="text"
-                    placeholder={t.modelId}
-                    value={model.id}
-                    onChange={(e) => handleFormUpdateModel(index, { id: e.target.value })}
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    style={{
-                      padding: '0.35rem 0.55rem',
-                      borderRadius: '5px',
-                      border: '1px solid rgba(255, 255, 255, 0.09)',
-                      backgroundColor: 'rgba(0, 0, 0, 0.25)',
-                      color: '#fff',
-                      fontSize: '0.82rem',
-                      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-                    }}
-                  />
-                  <input
-                    type="text"
-                    placeholder={isZh ? '显示名称（可选）' : 'Display name (optional)'}
-                    value={model.displayName === model.id ? '' : (model.displayName || '')}
-                    onChange={(e) => handleFormUpdateModel(index, { displayName: e.target.value })}
-                    style={{
-                      padding: '0.35rem 0.55rem',
-                      borderRadius: '5px',
-                      border: '1px solid rgba(255, 255, 255, 0.09)',
-                      backgroundColor: 'rgba(0, 0, 0, 0.25)',
-                      color: '#fff',
-                      fontSize: '0.82rem',
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleFormRemoveModel(index)}
-                    style={{
-                      padding: '0.35rem 0.55rem',
-                      borderRadius: '5px',
-                      border: 'none',
-                      backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                      color: '#f87171',
-                      cursor: 'pointer',
-                      fontSize: '0.78rem',
-                    }}
-                  >
-                    {t.removeModel}
-                  </button>
-                </div>
-                {preview && (
-                  <div style={{ fontSize: '0.71rem', color: '#64748b', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <span>{formatTokenCountCompact(preview.contextWindow)} {isZh ? '上下文' : 'ctx'}</span>
-                    {preview.maxOutput && <span>· {formatTokenCountCompact(preview.maxOutput)} {isZh ? '输出' : 'out'}</span>}
-                    {preview.supportsVision && <span>· {isZh ? '视觉' : 'Vision'}</span>}
-                    {preview.supportsTools && <span>· {isZh ? '工具' : 'Tools'}</span>}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div style={{ textAlign: 'center', color: '#9ca3af', fontSize: '0.78rem', padding: '0.75rem', border: '1px dashed rgba(255,255,255,0.08)', borderRadius: '6px' }}>
-          {isZh ? '暂无自定义模型（保存时将自动使用默认配置或拉取到的模型）。' : 'No custom models yet (defaults or auto-discovered models will be used).'}
-        </div>
-      )}
-    </div>
-  );
+  const modelsListSection = <ModelPicker
+    key={normalizedBaseUrl + ':' + formHeaderFormat}
+    selected={formModels} fetched={fetchedProviderModels} zh={isZh}
+    busy={saving || modelFetchState.status === 'loading' || testState.status === 'testing'}
+    fetchModels={() => void handleFetchProviderModels()}
+    status={modelFetchState.message}
+    change={rows => { changeSelection(); setFormModels(rows); }} />;
 
   return (
     <>
@@ -1403,7 +901,7 @@ export default function CustomProviderModal({
               <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: '#94a3b8' }}>
                 {isEditingExisting
                   ? (isZh ? '修改供应商地址、模型列表或测试密钥连通性。' : 'Update endpoint, models, or test connectivity.')
-                  : (isZh ? '选好平台 → 贴入 API Key → 一键验证保存，其他参数全自动配置。' : 'Pick a provider, paste your API Key, and verify & save in one click.')}
+                  : (isZh ? '填写接口地址、密钥并选择模型。' : 'Enter an endpoint, a key and select models.')}
               </p>
             </div>
             <button
@@ -1456,7 +954,7 @@ export default function CustomProviderModal({
                   cursor: 'pointer',
                 }}
               >
-                ⚡ {isZh ? '选择平台 / 填 Key' : 'Pick Provider / Paste Key'}
+                ⚡ {isZh ? '手动填写' : 'Manual'}
               </button>
               <button
                 type="button"
@@ -1586,72 +1084,6 @@ export default function CustomProviderModal({
                   paddingBottom: '0.5rem',
                 }}
               >
-              {/* Step 1: Compact Categorized Provider Picker (Add mode only) */}
-              {!editingCustomProvider && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', flexShrink: 0 }}>
-                  <div>
-                    <div style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 600, marginBottom: '0.28rem' }}>
-                      {isZh ? '热门常用 & 第三方中转站' : 'Popular & Custom Relays'}
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(132px, 1fr))', gap: '0.38rem' }}>
-                      {popularTemplates.map(renderTemplateChip)}
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 600, marginBottom: '0.28rem' }}>
-                      {isZh ? '国内直连平台' : 'China Official Platforms'}
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))', gap: '0.38rem' }}>
-                      {cnTemplates.map(renderTemplateChip)}
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 600, marginBottom: '0.28rem' }}>
-                      {isZh ? '其他与本地模型' : 'More & Local'}
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))', gap: '0.38rem' }}>
-                      {otherTemplates.map(renderTemplateChip)}
-                    </div>
-                  </div>
-
-                  {/* Selected provider calm summary strip */}
-                  <div style={{
-                    padding: '0.55rem 0.75rem',
-                    borderRadius: '8px',
-                    background: 'rgba(59, 130, 246, 0.08)',
-                    border: '1px solid rgba(59, 130, 246, 0.2)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '0.5rem',
-                    flexWrap: 'wrap',
-                    fontSize: '0.78rem',
-                    color: '#bfdbfe',
-                  }}>
-                    <span>
-                      <strong style={{ color: '#fff' }}>{selectedTemplate.label}</strong>
-                      {' · '}
-                      {isZh ? (selectedTemplate.descriptionZh || selectedTemplate.description) : selectedTemplate.description}
-                    </span>
-                    {selectedTemplate.consoleUrl && (
-                      <a
-                        href={selectedTemplate.consoleUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{
-                          color: '#60a5fa',
-                          textDecoration: 'none',
-                          fontWeight: 600,
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {isZh ? '去获取 Key ↗' : 'Get API Key ↗'}
-                      </a>
-                    )}
-                  </div>
-                </div>
-              )}
-
               {/* Step 2: Essential Fields ONLY (1-2 inputs for beginners!) */}
               <div style={{
                 flexShrink: 0,
@@ -1663,20 +1095,31 @@ export default function CustomProviderModal({
                 backgroundColor: 'rgba(15, 23, 42, 0.55)',
                 border: '1px solid rgba(255, 255, 255, 0.09)',
               }}>
-                {matchingBuiltInProvider && isAddingKeyOnlyToBuiltIn && (
-                  <div style={{
-                    fontSize: '0.78rem',
-                    color: '#6ee7b7',
-                    background: 'rgba(16, 185, 129, 0.1)',
-                    border: '1px solid rgba(16, 185, 129, 0.22)',
-                    borderRadius: '8px',
-                    padding: '0.45rem 0.7rem',
-                  }}>
-                    ✨ {isZh
-                      ? `「${matchingBuiltInProvider.name}」为内置供应商，已预置官方模型列表，直接粘贴 API Key 即可使用。`
-                      : `"${matchingBuiltInProvider.name}" is built-in with official models pre-configured — just paste your API Key.`}
-                  </div>
-                )}
+                    <div>
+                      <label htmlFor={headerFormatFieldId} style={{ display: 'block', fontSize: '0.8rem', color: '#9ca3af', marginBottom: '0.28rem' }}>
+                        {t.headerFormat}
+                      </label>
+                      <select
+                        id={headerFormatFieldId}
+                        value={formHeaderFormat}
+                        onChange={(e: any) => { resetSource(); setFormHeaderFormat(e.target.value); }}
+                        className="custom-select"
+                        style={{
+                          width: '100%',
+                          padding: '0.52rem 0.72rem',
+                          borderRadius: '6px',
+                          border: '1px solid rgba(255, 255, 255, 0.08)',
+                          backgroundColor: 'rgba(0, 0, 0, 0.25)',
+                          color: '#fff',
+                          fontSize: '0.85rem',
+                          boxSizing: 'border-box',
+                        }}
+                      >
+                        <option value="openai" style={{ background: '#0f172a' }}>OpenAI (Bearer)</option>
+                        <option value="anthropic" style={{ background: '#0f172a' }}>Anthropic (x-api-key)</option>
+                        <option value="azure" style={{ background: '#0f172a' }}>Azure (api-key)</option>
+                      </select>
+                    </div>
 
                 {/* Base URL (shown in main area ONLY for Custom / Azure / Ollama / Edit / Import) */}
                 {needsBaseUrlInMain && (
@@ -1945,11 +1388,11 @@ export default function CustomProviderModal({
                     🧪 {testState.status === 'testing' ? (isZh ? '测试中...' : 'Testing...') : helperText.connectivityTest}
                   </button>
 
-                  {!isAddingKeyOnlyToBuiltIn && onFetchProviderModels && (
+                  {onFetchProviderModels && (
                     <button
                       type="button"
                       className="wizard-btn"
-                      onClick={() => void handleFetchProviderModels(true)}
+                      onClick={() => void handleFetchProviderModels()}
                       disabled={modelFetchState.status === 'loading' || saving}
                       style={{
                         padding: '0.42rem 0.8rem',
@@ -2119,32 +1562,6 @@ export default function CustomProviderModal({
                   )}
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
-                    <div>
-                      <label htmlFor={headerFormatFieldId} style={{ display: 'block', fontSize: '0.8rem', color: '#9ca3af', marginBottom: '0.28rem' }}>
-                        {t.headerFormat}
-                      </label>
-                      <select
-                        id={headerFormatFieldId}
-                        value={formHeaderFormat}
-                        onChange={(e: any) => { resetSource(); setFormHeaderFormat(e.target.value); }}
-                        className="custom-select"
-                        style={{
-                          width: '100%',
-                          padding: '0.52rem 0.72rem',
-                          borderRadius: '6px',
-                          border: '1px solid rgba(255, 255, 255, 0.08)',
-                          backgroundColor: 'rgba(0, 0, 0, 0.25)',
-                          color: '#fff',
-                          fontSize: '0.85rem',
-                          boxSizing: 'border-box',
-                        }}
-                      >
-                        <option value="openai" style={{ background: '#0f172a' }}>OpenAI (Bearer)</option>
-                        <option value="anthropic" style={{ background: '#0f172a' }}>Anthropic (x-api-key)</option>
-                        <option value="azure" style={{ background: '#0f172a' }}>Azure (api-key)</option>
-                      </select>
-                    </div>
-
                     <div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.28rem' }}>
                         <label htmlFor={modelPrefixesFieldId} style={{ display: 'block', fontSize: '0.8rem', color: '#9ca3af', margin: 0 }}>

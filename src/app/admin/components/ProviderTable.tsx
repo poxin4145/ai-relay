@@ -81,15 +81,13 @@ export default function ProviderTable({
   const [importLinkValue, setImportLinkValue] = useState('');
   const [importing, setImporting] = useState(false);
 
-  const [showTemplates, setShowTemplates] = useState(false);
-  const unusedCount = data.providers.filter(p => !p.isCustom && !p.configured && !p.keyCount).length;
   const sortedProviders = useMemo(() => {
-    return data.providers.filter(p => showTemplates || p.isCustom || p.configured || p.keyCount > 0).sort((a, b) => {
+    return data.providers.filter(p => p.isCustom || p.configured || p.keyCount > 0).sort((a, b) => {
       const aActive = a.configured || a.keyCount > 0 ? 1 : 0;
       const bActive = b.configured || b.keyCount > 0 ? 1 : 0;
       return bActive - aActive;
     });
-  }, [data.providers, showTemplates]);
+  }, [data.providers]);
 
   const handleImportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,13 +122,6 @@ export default function ProviderTable({
           {t.providerKeyPools}
         </h2>
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-          {unusedCount > 0 && (
-            <button type="button" aria-expanded={showTemplates}
-              onClick={() => setShowTemplates(v => !v)}
-              style={{ background: '#1e293b', color: '#bfdbfe', border: '1px solid #334155', borderRadius: 8, padding: '0.5rem 0.8rem', cursor: 'pointer' }}>
-              {showTemplates ? (isZh ? '收起内置模板' : 'Hide presets') : (isZh ? '显示内置模板' : 'Show presets')} ({unusedCount})
-            </button>
-          )}
           {onRefreshBalances && (
             <button
               type="button"
@@ -295,7 +286,7 @@ export default function ProviderTable({
           </thead>
           <tbody>
             {sortedProviders.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', padding: '1.5rem', color: '#94a3b8' }}>
-              {isZh ? '暂无上游，请点击「添加供应商」或展开内置模板。' : 'No providers yet. Add a provider or show presets.'}
+              {isZh ? '暂无上游，请点击「添加供应商」。' : 'No providers yet. Add a provider.'}
             </td></tr>}
             {sortedProviders.map((p) => {
               const isSelected = selectedProvider === p.id;

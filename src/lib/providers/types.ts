@@ -63,6 +63,7 @@ export interface ModelInfo {
   supportsStream?: boolean;        // Supports streaming
   supportsVision?: boolean;        // Supports image input
   supportsTools?: boolean;         // Supports function/tool calling
+  modalities?: string[];
   pricingSource?: 'upstream' | 'inferred';
   pricing?: {                      // USD per million tokens
     input: number;                 // Per 1M input tokens

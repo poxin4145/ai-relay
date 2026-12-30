@@ -11,7 +11,7 @@ import { selectKey } from '@/lib/relay/key-pool';
 import { hashKey } from '@/lib/relay';
 import { getAllProviders } from '@/lib/providers';
 import { buildHeaders, transformToAnthropic } from '@/lib/relay/transform';
-import { getUpstreamUrl, resolveFallbackModel, resolveUpstreamModel } from '@/lib/providers/resolver';
+import { getUpstreamUrl, resolveUpstreamModel } from '@/lib/providers/resolver';
 import type { ChatCompletionRequest } from '@/lib/types';
 import type { ProviderConfig } from '@/lib/providers/types';
 
@@ -164,22 +164,8 @@ export async function POST(request: NextRequest, { params }: { params: Params })
   const userAgents = getUserAgentCandidates(provider);
   const isAnthropic = provider.headerFormat === 'anthropic';
 
-  // Pick a widely-available, low-cost default test model per provider
-  const DEFAULT_TEST_MODELS: Record<string, string> = {
-    openai: 'gpt-6-luna',
-    anthropic: 'claude-haiku-5-5',
-    google: 'gemini-4-hydrogen',
-    deepseek: 'deepseek-flash',
-    openrouter: 'openai/gpt-6-luna',
-    xiaomi: 'mimo-v2.6-flash',
-  };
-  const providerDefaultModel =
-    DEFAULT_TEST_MODELS[providerName] ||
-    provider.models?.[0]?.id ||
-    (isAnthropic ? 'claude-haiku-5-5' : 'gpt-6-luna');
-  const targetModel = (body.model && typeof body.model === 'string' && body.model.trim().length > 0)
-    ? body.model.trim()
-    : await resolveFallbackModel(providerDefaultModel, providerName);
+  const targetModel = body.model?.trim() || provider.models?.[0]?.id;
+  if (!targetModel) return Response.json({ error: { message: '请先指定测试模型 / Select a test model' } }, {status: 400});
   const upstreamModel = resolveUpstreamModel(targetModel, provider);
 
   const customPrompt = typeof body.prompt === 'string' && body.prompt.trim()

@@ -1,3 +1,4 @@
+import './with-legacy-providers';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   exportBackupData,

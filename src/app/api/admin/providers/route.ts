@@ -4,7 +4,7 @@
 // ============================================================
 
 import { NextRequest } from 'next/server';
-import { requireAdminAuth, getCustomProviders, saveCustomProvider, deleteCustomProvider, setProviderOverride } from '@/lib/admin';
+import { requireAdminAuth, getManagedKeys, getCustomProviders, saveCustomProvider, deleteCustomProvider, setProviderOverride } from '@/lib/admin';
 import { clearProvidersCache, getAllProviders, type KeyPoolStrategy, type ProviderOverride } from '@/lib/providers';
 import { inferModelMetadata } from '@/lib/providers/model-metadata';
 import { isAllowedProviderBaseUrl } from '@/lib/providers/url-validation';
@@ -89,6 +89,14 @@ export async function POST(request: NextRequest) {
 
   if (body.createOnly === true && Object.hasOwn(await getAllProviders(true), name)) {
     return Response.json({ error: { message: 'Provider ID already exists. Refresh and choose a new ID.', code: 409 } }, { status: 409 });
+  }
+
+  if (body.createOnly === true) {
+    const envField = body.envKeyField || name.toUpperCase() + '_KEYS';
+    const existing = await getManagedKeys(name, true, { throwOnError: true });
+    if (existing?.length || process.env[envField]?.trim()) {
+      return Response.json({ error: { message: '该 ID 已关联密钥，请在高级设置中更换供应商 ID。', code: 409 } }, {status: 409});
+    }
   }
 
   let resolvedKeyStrategy: KeyPoolStrategy | undefined;

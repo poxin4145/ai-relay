@@ -131,20 +131,20 @@ describe('iteration one provider CRUD UI helpers', () => {
       />
     );
 
-    expect(html).toContain('选择模板');
+    expect(html).toContain('填写地址');
     expect(html).toContain('配置密钥');
-    expect(html).toContain('测试保存');
+    expect(html).toContain('选择模型');
     expect(html).toContain('OpenAI');
     expect(html).toContain('Anthropic');
-    expect(html).toContain('阿里云通义');
-    expect(html).toContain('百度文心');
+    expect(html).not.toContain('阿里云通义');
+    expect(html).not.toContain('百度文心');
     expect(html).toContain('API Key');
     expect(html).toContain('连通性测试');
     expect(html).toContain('从供应商拉取');
     expect(html).toContain('供应商支持的模型');
-    expect(html).toContain('一键添加全部');
-    expect(html).toContain('取消全部');
-    expect(html).toContain('一键删除全部');
+    expect(html).toContain('全选匹配');
+    expect(html).toContain('取消匹配');
+    expect(html).toContain('清空已选');
     expect(html).not.toContain('复用现有模型');
     expect(html).toContain('overscroll-behavior:contain');
     expect(html).toContain('touch-action:pan-y');
@@ -152,7 +152,7 @@ describe('iteration one provider CRUD UI helpers', () => {
     expect(html).toContain('closedby="any"');
     expect(html).toContain('<details');
     expect(html).toContain('高级设置');
-    expect(html).toContain('按模型自动识别');
+    expect(html).toContain('仅免费');
     expect(html).not.toContain('输入价格');
     expect(html).not.toContain('输出价格');
   });
@@ -356,7 +356,7 @@ describe('iteration one provider CRUD UI helpers', () => {
       />
     );
 
-    expect(html).toContain('显示内置模板');
+    expect(html).not.toContain('显示内置模板');
     expect(html).toContain('暂无上游');
     expect(html).not.toContain('OpenAI');
   });

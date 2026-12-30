@@ -749,6 +749,11 @@ export async function resolveFallbackModel(originalModel: string, targetProvider
   const allProviders = await getAllProviders();
   const targetProvider = allProviders[targetProviderName];
 
+  // A custom channel named after a vendor must never inherit that vendor's old IDs.
+  if (targetProvider?.isCustom) {
+    if (providerSupportsModel(targetProvider, lowerModel)) return originalModel;
+    return targetProvider.models?.[0]?.id || originalModel;
+  }
   // 1. If the original model already starts with one of the target provider's prefixes,
   // we can use the original model directly.
   if (targetProvider) {

@@ -8,7 +8,15 @@
 //     are rejected with HTTP 403 (`demo_read_only`).
 //   - Production auth (`src/lib/admin/auth.ts`) remains untouched.
 
-import { PROVIDERS } from '@/lib/providers/registry';
+import type { ProviderConfig } from '@/lib/providers/types';
+
+// Read-only demo data must never be used by the live resolver.
+const PROVIDERS: Record<string, ProviderConfig> = Object.fromEntries(
+  ['openai','anthropic','google','deepseek','openrouter'].map(name => [name, {
+    name, displayName: name, headerFormat: 'openai' as const, baseUrl: 'https://demo.invalid/v1',
+    modelPrefixes: ['demo-'], envKeyField: '', models: [{id: 'demo-chat', displayName: 'Demo Chat', contextWindow: 8192}],
+  }])
+);
 
 export const DEMO_READ_ONLY_ERROR = {
   error: {

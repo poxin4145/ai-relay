@@ -253,17 +253,17 @@ export function inferModelMetadata(
   const supportsVision =
     explicitBool(raw?.supportsVision) ??
     explicitBool(raw?.supports_vision) ??
-    defaults.supportsVision;
+    (Array.isArray(raw?.architecture?.input_modalities) ? raw.architecture.input_modalities.includes('image') : defaults.supportsVision);
 
   const supportsTools =
     explicitBool(raw?.supportsTools) ??
     explicitBool(raw?.supports_tools) ??
-    defaults.supportsTools;
+    (Array.isArray(raw?.supported_parameters) ? raw.supported_parameters.includes('tools') : defaults.supportsTools);
 
   const displayName =
     typeof raw?.displayName === 'string' && raw.displayName.trim()
       ? raw.displayName.trim()
-      : id;
+      : typeof raw?.name === 'string' && raw.name.trim() ? raw.name.trim() : id;
 
   // OpenRouter prompt/completion are USD per token, not USD per million.
   const price = raw?.pricing as Record<string, unknown> | undefined;
@@ -282,6 +282,7 @@ export function inferModelMetadata(
     supportsStream,
     supportsVision,
     supportsTools,
+    ...(Array.isArray(raw?.modalities ?? raw?.architecture?.output_modalities) ? { modalities: raw?.modalities ?? raw?.architecture?.output_modalities } : {}),
     ...(pricing ? { pricing, pricingSource } : {}),
   };
 }
