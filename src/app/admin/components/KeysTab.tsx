@@ -304,6 +304,7 @@ export default function KeysTab(props: KeysTabProps) {
 
       {customProviderModalOpen && (
         <CustomProviderModal
+          apiKey={apiKey}
           key={editingCustomProvider?.id || editingCustomProvider?.name || "new"}
           data={data}
           lang={lang}

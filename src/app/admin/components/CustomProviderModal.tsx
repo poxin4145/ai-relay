@@ -23,9 +23,11 @@ import {
   resolveImportedProviderId,
 } from '../provider-import';
 import ModelPicker from './ModelPicker';
+import OpenRouterPicker from './OpenRouterPicker';
 import { inferModelMetadata } from '@/lib/providers/model-metadata';
 
 interface CustomProviderModalProps {
+  apiKey: string;
   data: AdminData;
   lang: 'zh' | 'en';
   t: any;
@@ -70,6 +72,7 @@ function normalizeUserBaseUrlInput(raw: string): string {
 }
 
 export default function CustomProviderModal({
+  apiKey,
   data,
   lang,
   t,
@@ -152,6 +155,7 @@ export default function CustomProviderModal({
     message: '',
   });
   const [fetchedProviderModels, setFetchedProviderModels] = useState<any[]>(() => editingCustomProvider?.models || []);
+  const [openRouterOpen, setOpenRouterOpen] = useState(false);
 
   const existingProviders = useMemo(() => data?.providers || [], [data?.providers]);
   const selectedTemplate = useMemo(
@@ -161,6 +165,7 @@ export default function CustomProviderModal({
 
   const needsBaseUrlInMain = isEditingExisting || isImportDraft || Boolean(selectedTemplate.requiresBaseUrl);
   const needsDisplayNameInMain = isEditingExisting || isImportDraft || Boolean(selectedTemplate.isCustom);
+  const isOpenRouterUpstream = /openrouter\.ai/i.test(formBaseUrl) && formHeaderFormat === 'openai';
   const showModelsInMain =
     isEditingExisting ||
     isImportDraft ||
@@ -181,6 +186,8 @@ export default function CustomProviderModal({
     invalidateProbe();
     // Rotating a key on an existing provider should not erase its saved catalog.
     if (credentialOnly && isEditingExisting) { setFetchedProviderModels(formModels); return; }
+    // Keep the user's explicit selections when only the key changes on a new provider.
+    if (credentialOnly) { setFetchedProviderModels([]); return; }
     selectionEdited.current = false;
     manualPrefixes.current = false;
     setFormModels([]);
@@ -717,7 +724,10 @@ export default function CustomProviderModal({
         userAgent: userAgentToSave,
         models: modelsToSave
           .filter((m) => m && typeof m.id === 'string' && m.id.trim())
-          .map((m) => inferModelMetadata(m.id, m)),
+          .map((m) => {
+            const info = inferModelMetadata(m.id, m);
+            return (m as any).endpoint ? { ...info, endpoint: (m as any).endpoint } : info;
+          }),
       };
       if (effectiveKeyToSave) {
         payloadToSave.apiKey = effectiveKeyToSave;
@@ -784,6 +794,18 @@ export default function CustomProviderModal({
     : '';
 
   const canVerifyAndSave = !isEditingExisting && !isOllama && Boolean(onTestCustomProvider);
+
+  const openRouterSelection = <OpenRouterPicker
+    apiKey={apiKey}
+    zh={isZh}
+    onSelect={models => {
+      const pinned = models.find(m => (m as any).endpoint)?.endpoint as string | undefined;
+      setOpenRouterOpen(false);
+      changeSelection();
+      setFormModels(prev => { const map = new Map(prev.map(m => [m.id, m])); for (const m of models) if (!map.has(m.id)) map.set(m.id, m); return [...map.values()]; });
+      if (pinned) setTestModelId(models.find(m => (m as any).endpoint)?.id || '');
+    }}
+  />;
 
   const modelsListSection = <ModelPicker
     key={normalizedBaseUrl + ':' + formHeaderFormat}
@@ -1084,6 +1106,14 @@ export default function CustomProviderModal({
                   paddingBottom: '0.5rem',
                 }}
               >
+              {isOpenRouterUpstream && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', flexShrink: 0 }}>
+                  <button type="button" className="wizard-btn" onClick={() => setOpenRouterOpen(v => !v)}>
+                    🌐 {isZh ? '从 OpenRouter 选择模型' : 'Choose from OpenRouter'}
+                  </button>
+                  {openRouterOpen && openRouterSelection}
+                </div>
+              )}
               {/* Step 2: Essential Fields ONLY (1-2 inputs for beginners!) */}
               <div style={{
                 flexShrink: 0,

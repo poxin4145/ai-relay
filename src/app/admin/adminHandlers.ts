@@ -558,6 +558,21 @@ export function useAdminHandlers(apiKey: string, t: any) {
         }
       }
 
+      const pinnedModels = (providerConfig.models || []).filter((m: any) => m.endpoint);
+      if (pinnedModels.length) {
+        for (const m of pinnedModels) {
+          const res = await fetch(adminApiUrl('/api/admin/model-routing'), {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+            body: JSON.stringify({ model: m.id, mode: 'fixed', provider: providerConfig.name, endpoint: m.endpoint }),
+          });
+          if (!res.ok) {
+            const data = await res.json().catch(() => null);
+            throw new Error(data?.error?.message || 'Failed to save OpenRouter endpoint routing');
+          }
+        }
+      }
+
       const successText = addKeyOnlyToExisting ? t.msgKeyAdded : t.msgProviderSaved;
       setCustomProviderModalOpen(false);
       setEditingCustomProvider(null);

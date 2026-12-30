@@ -84,6 +84,7 @@ describe('iteration one provider CRUD UI helpers', () => {
   it('renders template-first custom provider modal with three-step flow and connectivity actions', () => {
     const html = renderToStaticMarkup(
       <CustomProviderModal
+        apiKey="test-admin-key"
         data={{
           status: 'ok',
           timestamp: 'now',
@@ -160,6 +161,7 @@ describe('iteration one provider CRUD UI helpers', () => {
   it('renders models list outside Advanced Settings details when editing a provider and guards details against flex clipping', () => {
     const html = renderToStaticMarkup(
       <CustomProviderModal
+        apiKey="test-admin-key"
         data={{
           status: 'ok',
           timestamp: 'now',

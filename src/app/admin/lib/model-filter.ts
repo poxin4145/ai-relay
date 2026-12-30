@@ -1,6 +1,6 @@
 export type Choice = {
   id: string; displayName?: string; contextWindow?: number; supportsVision?: boolean;
-  supportsTools?: boolean; pricing?: {input: number; output: number}; pricingSource?: string;
+  supportsTools?: boolean; pricing?: {input?: number; output?: number}; pricingSource?: string;
   modalities?: string[]; created?: number;
 };
 export function family(id: string) {

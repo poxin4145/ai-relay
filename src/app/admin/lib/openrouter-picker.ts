@@ -1,0 +1,13 @@
+const BASE = 'https://openrouter.ai/api/v1';
+const SLUG = '~?[a-zA-Z0-9][a-zA-Z0-9._-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*(?::[a-zA-Z0-9][a-zA-Z0-9_-]*)?';
+export type OpenRouterModel = {id:string; name:string; contextLength?:number; pricing?:{input?:number;output?:number}; pricingSource?: 'upstream'; modalities?:string[]; supportsVision?:boolean; supportsTools?:boolean; created?:number; endpoint?:string};
+export type OpenRouterEndpoint = {tag:string;name:string;contextLength?:number;input?:number;output?:number;uptime?:number;latency?:number};
+function num(v: unknown): number | undefined {return typeof v==='number'&&Number.isFinite(v)&&v>=0?v:undefined}
+function price(v: unknown) {const n=num(v);return n===undefined?undefined:Number(n.toPrecision(10))}
+function slug(v: string) {if(!v)return `${BASE}/models`;return `${BASE}/models/${v.split('/').map(seg=>encodeURIComponent(seg)).join('/')}`}
+async function request<T>(path:string,signal?:AbortSignal):Promise<T> {const r=await fetch(path,{signal,cache:'no-store'});if(!r.ok)throw new Error(`OpenRouter HTTP ${r.status}`);return r.json() as Promise<T>}
+export async function discoverModels(signal?:AbortSignal):Promise<{models:OpenRouterModel[];total:number}> {
+ const j:any=await request(slug(''),signal);const rows:any[]=j?.data??[];return {models:rows.map(r=>({id:String(r.id),name:r.name||r.id,contextLength:num(r.context_length),pricing:{input:price(Number((Number(r.pricing?.prompt||0))*1e6)),output:price(Number((Number(r.pricing?.completion||0))*1e6))},pricingSource:'upstream',modalities:Array.isArray(r.modalities)?r.modalities:Array.isArray(r.architecture?.output_modalities)?r.architecture.output_modalities:[],supportsVision:Array.isArray(r.architecture?.input_modalities)?r.architecture.input_modalities.includes('image'):undefined,supportsTools:Array.isArray(r.supported_parameters)?r.supported_parameters.includes('tools'):undefined,created:num(r.created_at)})),total:rows.length};
+}
+export async function endpoints(id:string,signal?:AbortSignal):Promise<OpenRouterEndpoint[]> {if(!new RegExp('^'+SLUG+'$').test(id))throw new Error('Invalid model ID');const j:any=await request(slug(id)+'/endpoints',signal);return (j?.data?.endpoints||[]).map((r:any)=>({tag:r.tag,name:r.provider_name||r.tag,contextLength:num(r.context_length),input:price(Number((Number(r.pricing?.prompt||0))*1e6)),output:price(Number((Number(r.pricing?.completion||0))*1e6)),uptime:num(r.uptime_last_30m),latency:num(r.latency_last_30m?.p50)})).filter((r:OpenRouterEndpoint)=>r.tag);}
+export function endpointHint(id:string,selected:OpenRouterEndpoint[]) {if(!selected.length)return undefined;return `This model has ${selected.length} upstream endpoints. Selecting one fixes the provider and disables OpenRouter fallback.`}
