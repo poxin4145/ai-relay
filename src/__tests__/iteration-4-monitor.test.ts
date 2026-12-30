@@ -60,7 +60,7 @@ describe('iteration 4 health probe and usage report', () => {
     expect(snapshot.providers[0].history.map((item) => item.status)).toEqual(['healthy', 'down', 'degraded']);
   });
 
-  it('allows Vercel cron probe requests without admin auth and persists unknown providers without keys', async () => {
+  it('allows Vercel cron probe requests without admin auth and skips providers without keys', async () => {
     vi.resetModules();
     vi.doMock('../lib/providers', () => ({
       getAllProviders: vi.fn(async () => ({
@@ -87,7 +87,7 @@ describe('iteration 4 health probe and usage report', () => {
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({
       success: true,
-      providers: [{ id: 'openai', status: 'unknown', consecutiveFailures: 0 }],
+      providers: [],
     });
   });
 
@@ -175,8 +175,8 @@ describe('iteration 4 health probe and usage report', () => {
     const body = await res.json();
     expect(body.providers).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'openai', status: 'healthy', responseTimeMs: 280 }),
-      expect.objectContaining({ id: 'deepseek', status: 'unknown', error: 'no_available_key' }),
     ]));
+    expect(body.providers).toHaveLength(1);
     expect(body.providers.find((p: { id: string }) => p.id === 'openai').history[0]).toMatchObject({
       status: 'healthy',
       checkedAt: '2026-05-26T10:00:00.000Z',

@@ -5,6 +5,8 @@
 // PUT  /api/admin/routing  → update routing config
 // POST /api/admin/routing  → reset provider failures
 
+import { resetRoutingPolicy } from '@/lib/smart-routing/route-engine';
+import { getKeyPoolStats, initAllKeyPools } from '@/lib/relay/key-pool';
 import { NextRequest } from 'next/server';
 import { requireAdminAuth } from '@/lib/admin';
 import { getAllProviders } from '@/lib/providers';
@@ -29,7 +31,9 @@ export async function GET(request: NextRequest) {
       getAllProviders(),
     ]);
 
-    const providerNames = Object.keys(providers);
+    await initAllKeyPools(providers);
+    const pools = getKeyPoolStats();
+    const providerNames = Object.keys(providers).filter(id => providers[id].enabled !== false && pools[id]?.total > 0);
     const displayNames: Record<string, string> = {};
     for (const [id, p] of Object.entries(providers)) {
       displayNames[id] = p.displayName;
@@ -103,6 +107,11 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
+
+    if (body.action === 'reset_defaults' && body.confirm === true) {
+      const config = await resetRoutingPolicy();
+      return Response.json({ success: true, config });
+    }
 
     if (body.action === 'reset_failures' && body.provider) {
       resetProviderFailures(body.provider);

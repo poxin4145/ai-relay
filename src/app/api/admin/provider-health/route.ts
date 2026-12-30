@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
   await initAllKeyPools(providers, forceRefresh);
   const keyStats = getKeyPoolStats();
   const limiterStats = getRateLimiterStats();
-  const providerIds = Object.keys(providers);
+  const providerIds = Object.keys(providers).filter(id => providers[id].enabled !== false && keyStats[id]?.total > 0);
   const [errorStats, keyErrors, persistedHealth] = await Promise.all([
     usageStorage.getErrorStats(),
     usageStorage.getKeyErrors(),
@@ -43,14 +43,14 @@ export async function GET(request: NextRequest) {
   ]);
   const persistedById = new Map(persistedHealth.providers.map((item) => [item.id, item]));
 
-  const items = Object.entries(providers).map(([id, provider]) => {
+  const items = providerIds.map(id => {
+    const provider = providers[id];
     const keys = keyStats[id];
     const errors = errorStats[id] || {};
     const errorCount = Object.values(errors).reduce((sum, count) => sum + Number(count || 0), 0);
     const circuit = limiterStats[id]?.circuit;
     let realtimeStatus: LegacyHealthStatus = 'available';
-    if (!keys?.total && !(provider.envKeyField && process.env[provider.envKeyField])) realtimeStatus = 'unavailable';
-    else if ((keys?.available || 0) === 0 || circuit?.state === 'open') realtimeStatus = 'unavailable';
+    if ((keys?.available || 0) === 0 || circuit?.state === 'open') realtimeStatus = 'unavailable';
     else if (errorCount > 0 || circuit?.state === 'half-open' || (keys?.available || 0) < (keys?.total || 0)) realtimeStatus = 'degraded';
 
     const persisted = persistedById.get(id);

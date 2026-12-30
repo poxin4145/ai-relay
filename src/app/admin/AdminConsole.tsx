@@ -292,7 +292,7 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
     setV21Loading(true);
     try {
       if (forceRefresh && !isDemoRoute) {
-        await adminFetch('/api/cron/probe?manual=1');
+        await adminFetch('/api/cron/probe?manual=1&refresh=1');
       }
       setProviderHealthData(await adminFetch(`/api/admin/provider-health?historyLimit=20${forceRefresh ? '&refresh=1' : ''}`));
     } finally {
@@ -351,6 +351,7 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
   useEffect(() => {
     if (!authenticated) return;
     if (activeTab === 'setup') fetchSetup().catch((e) => setError(e instanceof Error ? e.message : String(e)));
+    if (activeTab === 'health') setProviderHealthData(null);
     if (activeTab === 'health') fetchProviderHealth().catch((e) => setError(e instanceof Error ? e.message : String(e)));
     if (activeTab === 'routingPolicy') fetchPriorityRules().catch((e) => setError(e instanceof Error ? e.message : String(e)));
     // logs tab manages its own data fetching + localStorage
@@ -1053,6 +1054,11 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
             onAddRule={() => setPriorityMessage('')}
             onDeleteRule={() => setPriorityMessage('')}
             onReorderRules={reorderPriorityRulesFromTab}
+            onResetPolicy={() => {
+              setPriorityRules([]);
+              setPriorityConflicts([]);
+              setPriorityMessage('');
+            }}
             onSaveRules={savePriorityRulesFromTab}
           />
         )}

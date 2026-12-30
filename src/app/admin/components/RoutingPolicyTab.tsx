@@ -1,7 +1,8 @@
 'use client';
 
 import { adminApiUrl } from '../lib/api-url';
-import { useState, useEffect } from 'react';
+import { isConfiguredUpstream } from '../lib/configured-providers';
+import { useState, useEffect, useMemo } from 'react';
 import type { AdminData, PriorityRule, PriorityRuleConflict } from '../types';
 import PriorityRulesTab from './PriorityRulesTab';
 import RoutingTab from './RoutingTab';
@@ -23,6 +24,7 @@ interface RoutingPolicyTabProps {
   onDeleteRule: (id: string) => void;
   onReorderRules: (rules: PriorityRule[]) => void;
   onSaveRules: (rules: PriorityRule[]) => void;
+  onResetPolicy: () => void;
 }
 
 /**
@@ -50,7 +52,34 @@ export default function RoutingPolicyTab(props: RoutingPolicyTabProps) {
   const [modeMessage, setModeMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   // Fallback chain editor (traditional mode only)
-  const fallbackPolicy = useFallbackPolicy(apiKey, t, true, data?.providers || []);
+  const routingData = useMemo(() => ({ ...data, providers: data.providers.filter(isConfiguredUpstream) }), [data]);
+  const fallbackPolicy = useFallbackPolicy(apiKey, t, true, routingData.providers);
+  const [resetVersion, setResetVersion] = useState(0);
+  const reset = async () => {
+    const zh = lang === 'zh';
+    if (!window.confirm(zh
+      ? '恢复默认路由？将切回传统模式，重置智能路由参数、清空优先级规则、恢复所有上游的默认故障转移链。未保存的编辑也会丢失。不会删除上游、密钥或模型。'
+      : 'Restore traditional routing, smart defaults and all default fallback chains? Priority rules and unsaved changes will be lost. Providers, keys and models are preserved.')) return;
+    setLoading(true);
+    setModeMessage(null);
+    try {
+      const res = await fetch(adminApiUrl('/api/admin/routing'), {
+        method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset_defaults', confirm: true }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error?.message || (zh ? '恢复失败' : 'Reset failed'));
+      props.onResetPolicy();
+      setResetVersion(v => v + 1);
+      fallbackPolicy.setSelectedProvider(null);
+      fallbackPolicy.setConfigMessage(null);
+      setMode('traditional');
+      setInitialRoutingData(null);
+      setModeMessage({ text: zh ? '已恢复默认路由，切回传统模式。' : 'Routing defaults restored.', type: 'success' });
+    } catch (error) {
+      setModeMessage({ text: String(error), type: 'error' });
+    } finally { setLoading(false); }
+  };
 
   // Fetch current routing config once and pass through to RoutingTab to eliminate duplicate GET
   useEffect(() => {
@@ -73,7 +102,7 @@ export default function RoutingPolicyTab(props: RoutingPolicyTabProps) {
       }
     })();
     return () => { mounted = false; };
-  }, [apiKey]);
+  }, [apiKey, resetVersion]);
 
   // Switch mode → persist enabled field to backend
   const handleModeChange = async (newMode: 'traditional' | 'smart') => {
@@ -107,9 +136,12 @@ export default function RoutingPolicyTab(props: RoutingPolicyTabProps) {
   return (
     <div style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
       {/* Title */}
-      <h2 style={{ margin: 0, fontSize: '1.5rem', color: '#f3f4f6' }}>
-        {t.routingPolicyTitle}
-      </h2>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <h2 style={{ margin: 0, fontSize: '1.5rem', color: '#f3f4f6' }}>{t.routingPolicyTitle}</h2>
+        <button type="button" className="tab-btn" disabled={loading || fallbackPolicy.operationLoading} onClick={reset}>
+          {lang === 'zh' ? '↺ 恢复默认' : '↺ Restore defaults'}
+        </button>
+      </div>
 
       {/* Mode toggle */}
       <div className="glass-panel" style={{ padding: '1.5rem' }}>
@@ -217,7 +249,8 @@ export default function RoutingPolicyTab(props: RoutingPolicyTabProps) {
 
           <PriorityRulesTab
             rules={priorityRules}
-            providers={data.providers}
+            key={resetVersion}
+            providers={routingData.providers}
             conflicts={priorityConflicts}
             message={priorityMessage}
             onAddRule={onAddRule}
@@ -236,7 +269,7 @@ export default function RoutingPolicyTab(props: RoutingPolicyTabProps) {
           </div>
 
           <FallbackChainEditor
-            data={data}
+            data={routingData}
             t={t}
             selectedProvider={fallbackPolicy.selectedProvider}
             setSelectedProvider={fallbackPolicy.setSelectedProvider}

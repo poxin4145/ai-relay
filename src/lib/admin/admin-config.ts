@@ -733,6 +733,17 @@ export async function clearFallbackChain(providerName: string): Promise<void> {
   clearCache(`fallback:${providerName}`);
 }
 
+// Reset only the policy tab. Keep provider definitions, tier/weight, keys, aliases and usage.
+export async function clearRoutingPolicyOverrides(ids: string[]): Promise<void> {
+  const kv = await getKV();
+  if (!kv) throw new Error('Routing storage unavailable');
+  await kv.del('relay:route:config', PREFIX.priorityRules, ...ids.map(id => PREFIX.fallbacks + id));
+  clearCache('priorityRules');
+  clearCache('fallback:');
+  await bumpGlobalConfigVersion(kv);
+  if (typeof kv.storagePath === 'string') await kv.flush();
+}
+
 // ── API Key Management ───────────────────────────────────────
 
 /**

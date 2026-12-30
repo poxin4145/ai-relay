@@ -2,7 +2,7 @@ import { inferModelMetadata } from './model-metadata';
 import type { ModelInfo, ProviderConfig } from './types';
 
 /** Only advertise concrete IDs. Wildcard prefixes are routing rules, not models. */
-export function catalogModels(provider: ProviderConfig): ModelInfo[] {
+export function catalogModels(provider: Pick<ProviderConfig, 'enabled' | 'models' | 'modelMapping' | 'modelPrefixes'>): ModelInfo[] {
   if (provider.enabled === false) return [];
   const models = new Map<string, ModelInfo>();
   for (const model of provider.models ?? []) {

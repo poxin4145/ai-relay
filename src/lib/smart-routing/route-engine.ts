@@ -16,6 +16,7 @@ import type {
   LatencyStats,
 } from './types';
 import { getKV } from './kv-client';
+import { clearRoutingPolicyOverrides } from '../admin/admin-config';
 import { getLatencyStats, getProviderMetrics, recordLatency } from './latency-tracker';
 import { routeByStrategy } from './strategy';
 import { getAllProviders, providerSupportsModel } from '../providers';
@@ -148,6 +149,14 @@ export async function saveRoutingConfig(config: Partial<RoutingConfig>): Promise
   routeState.cachedConfig = updated;
   routeState.lastConfigFetch = Date.now();
   return updated;
+}
+
+export async function resetRoutingPolicy(): Promise<RoutingConfig> {
+  const all = await getAllProviders(true);
+  await clearRoutingPolicyOverrides(Object.keys(all));
+  routeState.cachedConfig = getDefaultConfig();
+  routeState.lastConfigFetch = Date.now();
+  return routeState.cachedConfig;
 }
 
 function getDefaultConfig(): RoutingConfig {

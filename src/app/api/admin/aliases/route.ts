@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { requireAdminAuth } from '@/lib/admin';
-import { getModelAliasConfig, saveModelAliasConfig } from '@/lib/admin/admin-config';
+import { getModelAliasConfig, saveModelAliasConfig, setModelHidden } from '@/lib/admin/admin-config';
 import { getAllProviders } from '@/lib/providers';
 
 export const runtime = 'nodejs';
@@ -76,6 +76,12 @@ export async function PUT(request: NextRequest) {
   const authResponse = await requireAdminAuth(request);
   if (authResponse) return authResponse;
   const body = await request.json();
+  if ('visibility' in body) {
+    const { model, hidden } = body.visibility || {};
+    if (typeof model !== 'string' || !model.trim() || typeof hidden !== 'boolean') return error('Invalid visibility update');
+    const saved = await setModelHidden(model.trim(), hidden);
+    return Response.json({ success: true, hidden: saved.hidden });
+  }
   const inputAliases = body.aliases || {};
   const aliases: Record<string, string> = {};
   for (const [rawAlias, rawTarget] of Object.entries(inputAliases)) {

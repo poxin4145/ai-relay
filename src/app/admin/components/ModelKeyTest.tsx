@@ -1,5 +1,6 @@
 'use client';
 
+import { isConfiguredUpstream } from '../lib/configured-providers';
 import { adminApiUrl } from '../lib/api-url';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 
@@ -15,9 +16,10 @@ export default function ModelKeyTest({
   apiKey,
   lang,
   t,
-  providers,
+  providers: allProviders,
   onRefreshData,
 }: ModelKeyTestProps) {
+  const providers = useMemo(() => allProviders.filter(isConfiguredUpstream), [allProviders]);
   // Model & Key Connectivity Test States
   const [selectedProviderId, setSelectedProviderId] = useState<string>('');
   const [selectedModelId, setSelectedModelId] = useState<string>('');
@@ -44,22 +46,18 @@ export default function ModelKeyTest({
 
   const activeModelId = selectedModelId === '__custom__' ? customModelId.trim() : selectedModelId;
 
-  // Set default provider and model once providers are loaded
+  // When a channel disappears, discard its model and key before selecting another.
   useEffect(() => {
-    if (providers.length > 0) {
-      if (!selectedProviderId || !providers.some((p) => p.id === selectedProviderId)) {
-        const defaultProvider = providers[0];
-        setSelectedProviderId(defaultProvider.id);
-        
-        const models = defaultProvider.models || [];
-        if (models.length > 0) {
-          setSelectedModelId(models[0].id);
-        } else {
-          setSelectedModelId('__custom__');
-        }
-      }
-    }
-  }, [providers, selectedProviderId]);
+    if (currentProvider) return;
+    const first = providers[0];
+    setCustomKey('');
+    setCustomModelId('');
+    setUseCustomKey(false);
+    setSelectedKeyHash('');
+    setTestResult(null);
+    setSelectedProviderId(first?.id || '');
+    setSelectedModelId(first ? first.models?.[0]?.id || '__custom__' : '');
+  }, [providers, currentProvider]);
 
   // Adjust selectedModelId when selectedProviderId changes
   useEffect(() => {
@@ -110,16 +108,18 @@ export default function ModelKeyTest({
   }, [apiKey]);
 
   useEffect(() => {
-    if (selectedProviderId) {
+    if (selectedProviderId && currentProvider) {
       fetchKeys(selectedProviderId);
     } else {
       setProviderKeys([]);
       setSelectedKeyHash('');
     }
-  }, [selectedProviderId, fetchKeys]);
+    const counter = requestId;
+    return () => { counter.current++; };
+  }, [selectedProviderId, currentProvider, fetchKeys]);
 
   const handleRunTest = async () => {
-    if (!selectedProviderId || !activeModelId) return;
+    if (!currentProvider || !activeModelId) return;
 
     setTestLoading(true);
     setTestResult(null);
@@ -271,12 +271,12 @@ export default function ModelKeyTest({
         <div style={{
           padding: '1rem',
           borderRadius: '8px',
-          backgroundColor: 'rgba(239, 68, 68, 0.05)',
-          border: '1px solid rgba(239, 68, 68, 0.15)',
-          color: '#fca5a5',
+          backgroundColor: 'rgba(148, 163, 184, 0.05)',
+          border: '1px solid rgba(148, 163, 184, 0.15)',
+          color: '#94a3b8',
           fontSize: '0.9rem',
         }}>
-          {t.noConfiguredModels}
+          {lang === 'zh' ? '暂无已配置的上游，请先在密钥管理中添加。' : 'No configured providers. Add one in Keys.'}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
@@ -314,16 +314,7 @@ export default function ModelKeyTest({
                   cursor: 'pointer',
                 }}
               >
-                {providers.map((p) => {
-                  const hasKey = (p.keyCount || 0) > 0;
-                  const prefix = hasKey ? '🟢 ' : '⚠️ ';
-                  const suffix = hasKey ? '' : (lang === 'zh' ? ' (未配置密钥)' : ' (No Keys)');
-                  return (
-                    <option key={p.id} value={p.id}>
-                      {prefix}{p.name} ({p.id}){suffix}
-                    </option>
-                  );
-                })}
+                {providers.map(p => <option key={p.id} value={p.id}>{p.name} ({p.id})</option>)}
               </select>
             </div>
 

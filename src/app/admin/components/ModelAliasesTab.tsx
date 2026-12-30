@@ -1,7 +1,8 @@
 'use client';
 
+import { configuredModelIds } from '../lib/configured-providers';
 import { adminApiUrl } from '../lib/api-url';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProviderInfo } from '../types';
 
 type AliasRow = { target: string; source: 'system' | 'user' };
@@ -57,7 +58,7 @@ export default function ModelAliasesTab({ apiKey, providers, onRefreshData }: Mo
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const modelIds = useMemo(() => {
-    return Array.from(new Set(providers.flatMap((provider) => provider.models?.map((model) => model.id) || []))).sort();
+    return configuredModelIds(providers);
   }, [providers]);
 
   const fetchAliases = async () => {
@@ -107,13 +108,10 @@ export default function ModelAliasesTab({ apiKey, providers, onRefreshData }: Mo
 
   const toggleHidden = async (target: string, hidden: boolean) => {
     if (!data) return;
-    const hiddenSet = new Set(data.hidden);
-    if (hidden) hiddenSet.delete(target); else hiddenSet.add(target);
-    const userAliases = Object.fromEntries(Object.entries(data.aliases).filter(([, row]) => row.source === 'user').map(([alias, row]) => [alias, row.target]));
     const res = await fetch(adminApiUrl('/api/admin/model-aliases'), {
       method: 'PUT',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ aliases: userAliases, hidden: Array.from(hiddenSet) }),
+      body: JSON.stringify({ visibility: { model: target, hidden: !hidden } }),
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error?.message || 'Failed to update visibility');
@@ -177,13 +175,17 @@ export default function ModelAliasesTab({ apiKey, providers, onRefreshData }: Mo
   };
 
   const hidden = new Set(data?.hidden || []);
+  const registered = new Set(modelIds);
   const rows = Object.entries(data?.aliases || {}).filter(([, row]) => {
+    if (!registered.has(row.target)) return false;
     const isHidden = hidden.has(row.target);
     if (filter === 'visible') return !isHidden;
     if (filter === 'hidden') return isHidden;
     return true;
   });
 
+  const aliased = new Set(rows.map(([, row]) => row.target));
+  const direct = modelIds.filter(id => !aliased.has(id) && (filter === 'all' || hidden.has(id) === (filter === 'hidden')));
   return (
     <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -205,7 +207,7 @@ export default function ModelAliasesTab({ apiKey, providers, onRefreshData }: Mo
           </label>
           <button className="tab-btn" onClick={() => fileRef.current?.click()}>导入 CSV</button>
           <button className="tab-btn" onClick={exportCsv}>导出 CSV</button>
-          <button className="tab-btn" onClick={fetchAliases} disabled={loading}>{loading ? '刷新中...' : '刷新'}</button>
+          <button className="tab-btn" onClick={() => { void fetchAliases(); void onRefreshData(); }} disabled={loading}>{loading ? '刷新中...' : '刷新'}</button>
           <input ref={fileRef} type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={(e) => e.target.files?.[0] && importCsv(e.target.files[0]).catch((err) => setMessage(err.message))} />
         </div>
       </div>
@@ -282,6 +284,16 @@ export default function ModelAliasesTab({ apiKey, providers, onRefreshData }: Mo
             </tr>
           </thead>
           <tbody>
+            {!rows.length && !direct.length && <tr><td colSpan={5} style={{padding: '1.5rem', textAlign: 'center', color: '#94a3b8'}}>
+              {modelIds.length ? '没有符合筛选条件的模型' : '暂无模型，请先配置上游并保存模型。'}
+            </td></tr>}
+            {direct.map(id => <tr key={'model:' + id} style={{height: 48}}>
+              <td style={{padding: '0.75rem'}}>—</td>
+              <td style={{padding: '0.75rem', fontFamily: 'monospace'}}>{id}</td>
+              <td style={{padding: '0.75rem'}}>上游模型</td>
+              <td style={{padding: '0.75rem'}}><button className="tab-btn" disabled={!data} onClick={() => toggleHidden(id, hidden.has(id)).catch(err => setMessage(err.message))}>{hidden.has(id) ? '🙈 隐藏' : '👁️ 可见'}</button></td>
+              <td />
+            </tr>)}
             {rows.map(([alias, row], index) => {
               const isHidden = hidden.has(row.target);
               return (
@@ -290,7 +302,7 @@ export default function ModelAliasesTab({ apiKey, providers, onRefreshData }: Mo
                   <td style={{ padding: '0.75rem', color: '#e5e7eb', fontFamily: 'monospace' }}>{row.target}</td>
                   <td style={{ padding: '0.75rem', color: row.source === 'system' ? '#fbbf24' : '#34d399' }}>{row.source === 'system' ? '系统默认' : '用户自定义'}</td>
                   <td style={{ padding: '0.75rem' }}>
-                    <button className="tab-btn" onClick={() => toggleHidden(row.target, isHidden)}>{isHidden ? '🙈 隐藏' : '👁️ 可见'}</button>
+                    <button className="tab-btn" onClick={() => toggleHidden(row.target, isHidden).catch(err => setMessage(err.message))}>{isHidden ? '🙈 隐藏' : '👁️ 可见'}</button>
                   </td>
                   <td style={{ padding: '0.75rem' }}>
                     <button className="tab-btn" onClick={() => deleteAlias(alias)} disabled={row.source === 'system'}>删除</button>
@@ -306,7 +318,7 @@ export default function ModelAliasesTab({ apiKey, providers, onRefreshData }: Mo
               </td>
               <td style={{ padding: '0.75rem', color: '#34d399' }}>用户自定义</td>
               <td style={{ padding: '0.75rem', color: '#9ca3af' }}>默认可见</td>
-              <td style={{ padding: '0.75rem' }}><button className="tab-btn" onClick={addAlias} disabled={!newAlias || !newTarget}>保存</button></td>
+              <td style={{ padding: '0.75rem' }}><button className="tab-btn" onClick={() => addAlias().catch(err => setMessage(err.message))} disabled={!newAlias || !registered.has(newTarget.trim())}>保存</button></td>
             </tr>
           </tbody>
         </table>

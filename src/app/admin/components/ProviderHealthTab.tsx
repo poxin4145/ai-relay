@@ -50,7 +50,7 @@ function formatLatency(ms?: number | null): string {
 }
 
 export default function ProviderHealthTab({ t, data, loading, onRefresh }: Props) {
-  const providers = data?.providers || [];
+  const providers = data?.providers.filter(p => p.keyCount > 0) || [];
   const [expanded, setExpanded] = useState<string | null>(null);
   const isEn = t.title === 'AI Relay Admin';
 
@@ -114,7 +114,7 @@ export default function ProviderHealthTab({ t, data, loading, onRefresh }: Props
             </button>
           );
         })}
-        {providers.length === 0 && <div className="stat-card" style={{ color: '#9ca3af' }}>{t.noConfiguredModels}</div>}
+        {providers.length === 0 && <div className="stat-card" style={{ color: '#9ca3af' }}>{loading ? t.refreshing : isEn ? 'No configured providers' : '暂无已配置的上游'}</div>}
       </div>
     </div>
   );

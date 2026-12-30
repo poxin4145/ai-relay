@@ -18,8 +18,8 @@ export interface ProviderProbeResult {
   skipped?: boolean;
 }
 
-export async function probeProvider(provider: ProviderConfig): Promise<ProviderProbeResult> {
-  const pool = await getKeyPool(provider);
+export async function probeProvider(provider: ProviderConfig, forceRefresh = false): Promise<ProviderProbeResult> {
+  const pool = await getKeyPool(provider, forceRefresh);
   const key = pool.keys[0];
   if (!key) {
     return { ok: false, statusCode: null, responseTimeMs: null, skipped: true, error: 'no_available_key' };
@@ -64,7 +64,7 @@ export async function probeAllProviders(
   timestamp = new Date().toISOString()
 ): Promise<{ timestamp: string; providers: ProviderHealthRecord[] }> {
   const providers = await getAllProviders(forceRefresh);
-  const entries = Object.entries(providers);
+  const entries = Object.entries(providers).filter(([, provider]) => provider.enabled !== false);
   const results: ProviderHealthRecord[] = new Array(entries.length);
   // Bounded concurrency: cap at 4 on Cloudflare Workers (6-socket limit) and 5 elsewhere.
   const concurrency = Math.min(entries.length, isCloudflareSync() ? 4 : 5);
@@ -74,7 +74,8 @@ export async function probeAllProviders(
     while (nextIndex < entries.length) {
       const idx = nextIndex++;
       const [id, provider] = entries[idx];
-      const probe = await probeProvider(provider);
+      const probe = await probeProvider(provider, forceRefresh);
+      if (probe.skipped) continue;
       results[idx] = await recordHealthProbeResult({
         providerId: id,
         providerName: provider.displayName,
@@ -89,5 +90,5 @@ export async function probeAllProviders(
   }
 
   await Promise.all(Array.from({ length: concurrency }, () => worker()));
-  return { timestamp, providers: results };
+  return { timestamp, providers: results.filter(Boolean) };
 }
