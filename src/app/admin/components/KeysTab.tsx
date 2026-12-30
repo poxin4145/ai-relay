@@ -9,23 +9,6 @@ import ProviderConfigEditor from './ProviderConfigEditor';
 
 const CustomProviderModal = dynamic(() => import('./CustomProviderModal'), { ssr: false });
 
-const QUICK_START_CHOICES: Array<{
-  templateId: string;
-  labelZh: string;
-  labelEn: string;
-  subZh: string;
-  subEn: string;
-}> = [
-  { templateId: 'openai', labelZh: 'OpenAI', labelEn: 'OpenAI', subZh: 'GPT 系列官方 Key', subEn: 'Official GPT key' },
-  { templateId: 'anthropic', labelZh: 'Claude', labelEn: 'Claude', subZh: 'Anthropic 官方 Key', subEn: 'Anthropic API key' },
-  { templateId: 'google', labelZh: 'Gemini', labelEn: 'Gemini', subZh: 'Google AI Studio', subEn: 'Google AI Studio' },
-  { templateId: 'deepseek', labelZh: 'DeepSeek', labelEn: 'DeepSeek', subZh: '高性价比国产模型', subEn: 'DeepSeek official API' },
-  { templateId: 'openrouter', labelZh: 'OpenRouter', labelEn: 'OpenRouter', subZh: '一 Key 聚合 300+ 模型', subEn: '300+ models, 1 key' },
-  { templateId: 'siliconflow', labelZh: '硅基流动', labelEn: 'SiliconFlow', subZh: '国内高速 DeepSeek/Qwen', subEn: 'Fast CN aggregator' },
-  { templateId: 'aliyun', labelZh: '阿里云通义', labelEn: 'Aliyun Qwen', subZh: '百炼 DashScope', subEn: 'DashScope API' },
-  { templateId: 'custom', labelZh: '第三方中转站', labelEn: 'Custom / Relay', subZh: 'NewAPI / OneAPI 等', subEn: 'Any OpenAI/Claude URL' },
-];
-
 interface KeysTabProps {
   data: AdminData;
   lang: 'zh' | 'en';
@@ -151,7 +134,6 @@ export default function KeysTab(props: KeysTabProps) {
 
   const isZh = lang === 'zh';
   const editorSectionRef = useRef<HTMLDivElement | null>(null);
-  const configuredCount = data.providers.filter((p) => p.configured || p.keyCount > 0).length;
 
   useEffect(() => {
     if (selectedProvider && editorSectionRef.current) {
@@ -260,84 +242,10 @@ export default function KeysTab(props: KeysTabProps) {
         </div>
       )}
 
-      {/* Zero-State Quick-Start Onboarding Card when no provider has keys yet */}
-      {configuredCount === 0 && (
-        <section
-          className="glass-panel"
-          style={{
-            border: '1px solid rgba(96, 165, 250, 0.28)',
-            background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.12), rgba(15, 23, 42, 0.65))',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '1rem',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', flexWrap: 'wrap' }}>
-            <div>
-              <h2 style={{ margin: 0, fontSize: '1.15rem', color: '#fff', fontWeight: 700 }}>
-                ⚡ {isZh ? '30 秒接入你的第一个 AI 供应商' : 'Connect your first AI provider in 30 seconds'}
-              </h2>
-              <p style={{ margin: '0.3rem 0 0', fontSize: '0.84rem', color: '#cbd5e1', lineHeight: 1.45 }}>
-                {isZh
-                  ? '点选你手头有 API Key 的平台，粘贴密钥后一键验证即可开始使用。'
-                  : 'Pick the platform you have an API key for — paste your key and verify in one click.'}
-              </p>
-            </div>
-            {onImportProviderLink && (
-              <button
-                type="button"
-                onClick={() => openQuickAdd('__import__')}
-                style={{
-                  padding: '0.45rem 0.85rem',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(16, 185, 129, 0.35)',
-                  background: 'rgba(16, 185, 129, 0.12)',
-                  color: '#6ee7b7',
-                  cursor: 'pointer',
-                  fontSize: '0.82rem',
-                  fontWeight: 600,
-                }}
-              >
-                🔗 {isZh ? '我有 Cherry Studio / NewAPI 链接' : 'Import Cherry Studio / NewAPI link'}
-              </button>
-            )}
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))', gap: '0.6rem' }}>
-            {QUICK_START_CHOICES.map((item) => (
-              <button
-                key={item.templateId}
-                type="button"
-                className="quick-start-card"
-                onClick={() => openQuickAdd(item.templateId)}
-                style={{
-                  textAlign: 'left',
-                  padding: '0.72rem 0.85rem',
-                  borderRadius: '10px',
-                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                  backgroundColor: 'rgba(15, 23, 42, 0.55)',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '0.2rem',
-                }}
-              >
-                <span style={{ fontWeight: 700, fontSize: '0.9rem' }}>
-                  {isZh ? item.labelZh : item.labelEn}
-                </span>
-                <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
-                  {isZh ? item.subZh : item.subEn}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
       {/* Selected Provider Key Editor (placed directly above or below? Scroll smoothly into view right below the table or right here) */}
       <div ref={editorSectionRef}>
         <ProviderConfigEditor
+          key={selectedProvider || "none"}
           data={data}
           lang={lang}
           t={t}
@@ -396,6 +304,7 @@ export default function KeysTab(props: KeysTabProps) {
 
       {customProviderModalOpen && (
         <CustomProviderModal
+          key={editingCustomProvider?.id || editingCustomProvider?.name || "new"}
           data={data}
           lang={lang}
           t={t}

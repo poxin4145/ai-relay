@@ -81,7 +81,7 @@ describe('NewAPI provider import links', () => {
       { id: 'openai', isCustom: false },
       { id: 'openai_import', isCustom: true },
     ])).toBe('openai_import_2');
-    expect(resolveImportedProviderId('new-api', [{ id: 'new_api', isCustom: true }])).toBe('new_api');
+    expect(resolveImportedProviderId('new-api', [{ id: 'new_api', isCustom: true }])).toBe('new_api_import');
   });
 
   it('uses discovered model IDs as exact routing prefixes', () => {

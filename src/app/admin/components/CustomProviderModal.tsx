@@ -20,6 +20,7 @@ import {
   DEFAULT_NEWAPI_MODEL_PREFIXES,
   deriveModelPrefixesFromModels,
   normalizeImportedBaseUrl,
+  resolveImportedProviderId,
 } from '../provider-import';
 import { formatTokenCountCompact, inferModelMetadata } from '@/lib/providers/model-metadata';
 
@@ -87,6 +88,10 @@ export default function CustomProviderModal({
   const isImportDraft = !!editingCustomProvider?.isImportDraft;
   const isEditingExisting = !!editingCustomProvider && !isImportDraft;
 
+  // Ignore responses from an earlier URL, template or credential, even if they finish last.
+  const revision = useRef(0);
+  const selectionEdited = useRef(false);
+  const manualPrefixes = useRef(false);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const apiKeyInputRef = useRef<HTMLInputElement | null>(null);
   const baseUrlInputRef = useRef<HTMLInputElement | null>(null);
@@ -180,13 +185,52 @@ export default function CustomProviderModal({
       (Boolean(selectedTemplate.isCustom) || formModels.length > 0 || fetchedProviderModels.length > 0));
   const isOllama = selectedTemplate.id === 'ollama' || selectedTemplate.keyOptional;
 
+  const invalidateProbe = () => {
+    revision.current++;
+    setFetchedProviderModels([]);
+    setTestModelId('');
+    setCanForceSaveAfterTestFail(false);
+    setModelFetchState({ status: 'idle', message: '' });
+    setTestState({ status: 'idle', message: '' });
+    setFormError('');
+  };
+
+  const resetSource = (credentialOnly = false) => {
+    invalidateProbe();
+    // Rotating a key on an existing provider should not erase its saved catalog.
+    if (credentialOnly && isEditingExisting) return;
+    selectionEdited.current = false;
+    manualPrefixes.current = false;
+    setFormModels([]);
+    setFormModelPrefixes(selectedTemplate.isCustom ? '' : selectedTemplate.modelPrefixes.join(', '));
+  };
+
+  const changeSelection = () => {
+    selectionEdited.current = true;
+    revision.current++;
+    setTestModelId('');
+    setTestState({ status: 'idle', message: '' });
+    setModelFetchState({ status: 'idle', message: '' });
+    setCanForceSaveAfterTestFail(false);
+    setFormError('');
+    if (!manualPrefixes.current) setFormModelPrefixes('');
+  };
+
+  useEffect(() => () => { revision.current++; }, []);
+
   const closeModal = () => {
+    revision.current++;
     setCustomProviderModalOpen(false);
     setEditingCustomProvider(null);
     setInitialTemplateId?.(null);
   };
 
   const applyTemplateToForm = (template: ProviderTemplate) => {
+    revision.current++;
+    selectionEdited.current = false;
+    manualPrefixes.current = false;
+    setApiKeyValue('');
+    setShowApiKey(false);
     setModalMode('quick');
     setSelectedTemplateId(template.id);
     const form = applyProviderTemplate(template);
@@ -212,6 +256,9 @@ export default function CustomProviderModal({
   useEffect(() => {
     if (!customProviderModalOpen) return;
 
+    revision.current++;
+    selectionEdited.current = false;
+    manualPrefixes.current = false;
     setShowApiKey(false);
     setFormError('');
     setImportError('');
@@ -338,6 +385,10 @@ export default function CustomProviderModal({
 
   // Auto-derive custom provider ID & display name from Base URL / Name
   const handleBaseUrlChange = (nextUrl: string) => {
+    if (normalizeUserBaseUrlInput(nextUrl) !== normalizeUserBaseUrlInput(formBaseUrl)) {
+      resetSource();
+      if (formBaseUrl.trim() && !isEditingExisting) setFormUserAgent('');
+    }
     setFormBaseUrl(nextUrl);
     setFormError('');
     setCanForceSaveAfterTestFail(false);
@@ -379,6 +430,7 @@ export default function CustomProviderModal({
   };
 
   const handleApiKeyChange = (nextVal: string) => {
+    if (nextVal.trim().split(/\r?\n/)[0] !== apiKeyValue.trim().split(/\r?\n/)[0]) resetSource(true);
     setApiKeyValue(nextVal);
     setFormError('');
     setCanForceSaveAfterTestFail(false);
@@ -431,6 +483,7 @@ export default function CustomProviderModal({
   };
 
   const handleFormUpdateModel = (index: number, fields: any) => {
+    if (typeof fields.id === 'string') changeSelection();
     const updated = [...formModels];
     const current = updated[index];
     const next = { ...current, ...fields };
@@ -450,10 +503,12 @@ export default function CustomProviderModal({
   };
 
   const handleFormRemoveModel = (index: number) => {
+    changeSelection();
     setFormModels(formModels.filter((_, i) => i !== index));
   };
 
   const handleFormClearModels = () => {
+    changeSelection();
     setFormModels([]);
   };
 
@@ -461,6 +516,10 @@ export default function CustomProviderModal({
 
   // Resolve effective ID, display name, and prefixes smoothly for draft operations
   const resolvedIdentity = useMemo(() => {
+    if (!isEditingExisting && !isAddingKeyOnlyToBuiltIn && !idTouchedManually && formId.trim() &&
+        existingProviders.some(p => p.id === formId.trim())) {
+      return { id: resolveImportedProviderId(formId, existingProviders), displayName: formDisplayName.trim() };
+    }
     if (!isEditingExisting && selectedTemplate.isCustom) {
       const generated = autoGenerateCustomProviderIdentity(normalizedBaseUrl, formDisplayName, existingProviders);
       return {
@@ -472,7 +531,7 @@ export default function CustomProviderModal({
       id: formId.trim(),
       displayName: formDisplayName.trim(),
     };
-  }, [isEditingExisting, selectedTemplate.isCustom, normalizedBaseUrl, formDisplayName, formId, existingProviders]);
+  }, [isEditingExisting, isAddingKeyOnlyToBuiltIn, idTouchedManually, selectedTemplate.isCustom, normalizedBaseUrl, formDisplayName, formId, existingProviders]);
 
   const effectivePrefixesText = useMemo(() => {
     if (formModelPrefixes.trim()) return formModelPrefixes;
@@ -524,6 +583,7 @@ export default function CustomProviderModal({
   const normalizeFetchedModel = (model: any) => inferModelMetadata(String(model?.id || ''), model);
 
   const handleToggleFetchedModel = (model: any) => {
+    changeSelection();
     if (!model?.id) return;
     setFormModels((current) => {
       if (current.some((item) => item.id === model.id)) {
@@ -534,6 +594,7 @@ export default function CustomProviderModal({
   };
 
   const handleAddAllFetchedModels = () => {
+    changeSelection();
     setFormModels((current) => {
       const existing = new Map(current.map((model) => [model.id, model]));
       for (const model of fetchedProviderModels) {
@@ -545,6 +606,7 @@ export default function CustomProviderModal({
   };
 
   const handleRemoveAllFetchedModels = () => {
+    changeSelection();
     if (fetchedProviderModels.length === 0) return;
     const fetchedIds = new Set(fetchedProviderModels.map((model) => model.id));
     setFormModels((current) => current.filter((model) => !fetchedIds.has(model.id)));
@@ -567,6 +629,7 @@ export default function CustomProviderModal({
     userAgent?: string | null;
   } | null> => {
     if (!onFetchProviderModels) return null;
+    const source = revision.current;
     if (!isAllowedBaseUrl(normalizedBaseUrl)) {
       const msg = formatValidationError('invalid-base-url', lang);
       setModelFetchState({ status: 'error', message: msg });
@@ -594,6 +657,7 @@ export default function CustomProviderModal({
     setModelFetchState({ status: 'loading', message: helperText.fetchingModels });
     try {
       const result = await onFetchProviderModels(probeDraft, keyToUse);
+      if (source !== revision.current) return null;
       const models = Array.isArray(result?.models) ? result.models : [];
       setFetchedProviderModels(models);
 
@@ -604,18 +668,10 @@ export default function CustomProviderModal({
         setFormUserAgent(typeof result.userAgent === 'string' && result.userAgent.trim() ? result.userAgent.trim() : '');
       }
 
-      if (models.length > 0) {
-        const derived = deriveModelPrefixesFromModels(models);
-        if (derived.length > 0 && (selectedTemplate.isCustom || !formModelPrefixes.trim())) {
-          setFormModelPrefixes(derived.join(', '));
-        }
-        if (autoAddDiscovered && formModels.length === 0) {
-          setFormModels(models.map(normalizeFetchedModel));
-        }
-        if (!testModelId.trim()) {
-          const best = pickBestTestModel(models);
-          if (best) setTestModelId(best);
-        }
+      if (models.length > 0 && autoAddDiscovered && !isEditingExisting && !selectionEdited.current) {
+        setFormModels(models.map(normalizeFetchedModel));
+        if (!manualPrefixes.current) setFormModelPrefixes(deriveModelPrefixesFromModels(models).join(', '));
+        setTestModelId(pickBestTestModel(models) || '');
       }
 
       setModelFetchState({
@@ -628,6 +684,7 @@ export default function CustomProviderModal({
         userAgent: result?.userAgent,
       };
     } catch (error: any) {
+      if (source !== revision.current) return null;
       setModelFetchState({
         status: 'error',
         message: error?.message || (isZh ? '拉取模型失败' : 'Failed to fetch models'),
@@ -637,7 +694,8 @@ export default function CustomProviderModal({
   };
 
   const handleRunConnectivityTest = async () => {
-    if (!onTestCustomProvider) return;
+    if (!onTestCustomProvider || modelFetchState.status === 'loading') return;
+    const source = revision.current;
     setFormError('');
     setCanForceSaveAfterTestFail(false);
 
@@ -663,8 +721,12 @@ export default function CustomProviderModal({
       let candidateDraft = { ...draftProvider };
 
       // For non-built-in presets / custom relays with no explicit model yet, auto-discover models first so we test a real model ID
-      if (!modelToTest && !matchingBuiltInProvider && onFetchProviderModels) {
+      if (!modelToTest && selectionEdited.current) {
+        throw new Error(isZh ? '请先选择要测试的模型' : 'Select a model to test');
+      }
+      if (!modelToTest && !isAddingKeyOnlyToBuiltIn && onFetchProviderModels) {
         const discovered = await handleFetchProviderModels(true);
+        if (source !== revision.current) return;
         if (discovered?.models?.length) {
           modelToTest = pickBestTestModel(discovered.models);
           candidateDraft = {
@@ -677,6 +739,7 @@ export default function CustomProviderModal({
       }
 
       const verified = await onTestCustomProvider(candidateDraft, keyToUse, modelToTest || undefined);
+      if (source !== revision.current) return;
       if (!isAddingKeyOnlyToBuiltIn && verified?.valid) {
         if (verified.baseUrl) setFormBaseUrl(verified.baseUrl);
         if (verified.userAgent !== undefined) setFormUserAgent(verified.userAgent ?? '');
@@ -685,6 +748,7 @@ export default function CustomProviderModal({
       }
       setTestState({ status: 'success', message: isZh ? '连通性测试通过，密钥可用！' : 'Connection verified — API key works!' });
     } catch (error: any) {
+      if (source !== revision.current) return;
       const errMsg = error?.message || (isZh ? '连通性测试失败' : 'Connectivity test failed');
       setTestState({ status: 'error', message: errMsg });
       setCanForceSaveAfterTestFail(true);
@@ -692,6 +756,8 @@ export default function CustomProviderModal({
   };
 
   const performSave = async (verifyBeforeSave: boolean) => {
+    if (saving || modelFetchState.status === 'loading' || testState.status === 'testing') return;
+    const source = revision.current;
     setFormError('');
     setCanForceSaveAfterTestFail(false);
 
@@ -721,6 +787,15 @@ export default function CustomProviderModal({
       }
     }
 
+    if (!isEditingExisting && !isAddingKeyOnlyToBuiltIn && existingProviders.some(p => p.id === resolvedIdentity.id)) {
+      setFormError(isZh ? '供应商 ID 已存在，请换一个 ID 或编辑原供应商。' : 'Provider ID already exists. Choose another ID or edit the existing provider.');
+      setAdvancedOpen(true);
+      return;
+    }
+    if (selectionEdited.current && !formModels.some(m => m.id?.trim()) && !testModelId.trim() && !manualPrefixes.current) {
+      setFormError(isZh ? '已清空模型，请重新选择或填写模型 ID。' : 'Select or enter a model ID.');
+      return;
+    }
     const trimmedKey = apiKeyValue.trim();
     const effectiveKeyToSave = (!useExistingKey && trimmedKey)
       ? trimmedKey
@@ -756,12 +831,13 @@ export default function CustomProviderModal({
       if (
         !isAddingKeyOnlyToBuiltIn &&
         !isEditingExisting &&
-        modelsToSave.length === 0 &&
+        !selectionEdited.current && modelsToSave.length === 0 &&
         effectiveKeyToSave &&
         onFetchProviderModels &&
         (verifyBeforeSave || selectedTemplate.isCustom)
       ) {
         const discovered = await handleFetchProviderModels(true);
+        if (source !== revision.current) return;
         if (discovered) {
           if (discovered.baseUrl) baseUrlToSave = discovered.baseUrl;
           if (discovered.userAgent !== undefined) {
@@ -790,6 +866,7 @@ export default function CustomProviderModal({
       }
 
       const payloadToSave: any = {
+        createOnly: !isEditingExisting,
         name: resolvedIdentity.id,
         displayName: resolvedIdentity.displayName,
         baseUrl: baseUrlToSave,
@@ -814,6 +891,7 @@ export default function CustomProviderModal({
         setTestState({ status: 'testing', message: isZh ? '正在验证密钥连通性...' : 'Verifying API key...' });
         try {
           const verified = await onTestCustomProvider(payloadToSave, firstKeyLine, testModel || undefined);
+          if (source !== revision.current) return;
           if (!isAddingKeyOnlyToBuiltIn && verified?.valid) {
             if (verified.baseUrl) payloadToSave.baseUrl = verified.baseUrl;
             if (verified.userAgent !== undefined) payloadToSave.userAgent = verified.userAgent ?? undefined;
@@ -821,6 +899,7 @@ export default function CustomProviderModal({
           }
           setTestState({ status: 'success', message: isZh ? '验证通过，正在保存...' : 'Verified! Saving...' });
         } catch (err: any) {
+          if (source !== revision.current) return;
           const errMsg = err?.message || (isZh ? '连通性验证失败' : 'Verification failed');
           setTestState({ status: 'error', message: errMsg });
           setFormError(errMsg);
@@ -1687,7 +1766,7 @@ export default function CustomProviderModal({
                       <div style={{ display: 'flex', gap: '0.45rem', marginBottom: '0.45rem' }}>
                         <button
                           type="button"
-                          onClick={() => setUseExistingKey(true)}
+                          onClick={() => { resetSource(true); setUseExistingKey(true); }}
                           style={{
                             padding: '0.32rem 0.65rem',
                             borderRadius: '6px',
@@ -1703,7 +1782,7 @@ export default function CustomProviderModal({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setUseExistingKey(false)}
+                          onClick={() => { resetSource(true); setUseExistingKey(false); }}
                           style={{
                             padding: '0.32rem 0.65rem',
                             borderRadius: '6px',
@@ -1722,7 +1801,7 @@ export default function CustomProviderModal({
                         <select
                           id={apiKeyFieldId}
                           value={selectedKeyHash}
-                          onChange={(e) => setSelectedKeyHash(e.target.value)}
+                          onChange={(e) => { resetSource(true); setSelectedKeyHash(e.target.value); }}
                           style={{
                             width: '100%',
                             padding: '0.58rem 0.75rem',
@@ -2047,7 +2126,7 @@ export default function CustomProviderModal({
                       <select
                         id={headerFormatFieldId}
                         value={formHeaderFormat}
-                        onChange={(e: any) => setFormHeaderFormat(e.target.value)}
+                        onChange={(e: any) => { resetSource(); setFormHeaderFormat(e.target.value); }}
                         className="custom-select"
                         style={{
                           width: '100%',
@@ -2097,7 +2176,7 @@ export default function CustomProviderModal({
                         type="text"
                         placeholder="e.g. gpt-, claude-"
                         value={formModelPrefixes}
-                        onChange={(e) => setFormModelPrefixes(e.target.value)}
+                        onChange={(e) => { manualPrefixes.current = !!e.target.value.trim(); setFormModelPrefixes(e.target.value); }}
                         autoCorrect="off"
                         autoCapitalize="none"
                         spellCheck={false}
@@ -2125,7 +2204,13 @@ export default function CustomProviderModal({
                         type="text"
                         placeholder={isZh ? '留空则自动选择' : 'Leave blank for auto'}
                         value={testModelId}
-                        onChange={(e) => setTestModelId(e.target.value)}
+                        onChange={(e) => {
+                          revision.current++;
+                          setTestModelId(e.target.value);
+                          setTestState({ status: 'idle', message: '' });
+                          setModelFetchState({ status: 'idle', message: '' });
+                          setCanForceSaveAfterTestFail(false);
+                        }}
                         autoCorrect="off"
                         autoCapitalize="none"
                         spellCheck={false}

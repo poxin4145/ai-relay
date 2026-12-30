@@ -77,15 +77,19 @@ export default function ModelKeyTest({
     }
   }, [selectedProviderId, providers, selectedModelId]);
 
+  const requestId = React.useRef(0);
   const fetchKeys = useCallback(async (providerId: string) => {
+    const current = ++requestId.current;
     setKeysLoading(true);
     try {
       const res = await fetch(adminApiUrl(`/api/admin/providers/${providerId}/keys`), {
         headers: { Authorization: `Bearer ${apiKey}` },
         cache: 'no-store',
       });
+      if (current !== requestId.current) return;
       if (res.ok) {
         const data = await res.json();
+        if (current !== requestId.current) return;
         const keys = data.keys || [];
         setProviderKeys(keys);
         setSelectedKeyHash(prev => {
@@ -97,10 +101,11 @@ export default function ModelKeyTest({
         setSelectedKeyHash('');
       }
     } catch {
+      if (current !== requestId.current) return;
       setProviderKeys([]);
       setSelectedKeyHash('');
     } finally {
-      setKeysLoading(false);
+      if (current === requestId.current) setKeysLoading(false);
     }
   }, [apiKey]);
 
@@ -285,6 +290,13 @@ export default function ModelKeyTest({
               <select
                 value={selectedProviderId}
                 onChange={(e) => {
+                  const provider = providers.find(p => p.id === e.target.value);
+                  setCustomModelId('');
+                  setSelectedModelId(provider?.models?.[0]?.id || '__custom__');
+                  setCustomKey('');
+                  setUseCustomKey(false);
+                  setSelectedKeyHash('');
+                  setProviderKeys([]);
                   setSelectedProviderId(e.target.value);
                   setTestResult(null);
                 }}

@@ -98,7 +98,9 @@ export function useAdminHandlers(apiKey: string, t: any) {
     }
   }, [apiKey]);
 
+  const configVersion = useRef(0);
   const fetchProviderConfig = useCallback(async (providerId: string) => {
+    const version = ++configVersion.current;
     setOperationLoading(true);
     setConfigMessage(null);
     try {
@@ -120,6 +122,7 @@ export function useAdminHandlers(apiKey: string, t: any) {
       const keysData = await keysRes.json();
       const fallbacksData = await fallbacksRes.json();
 
+      if (version !== configVersion.current) return;
       setProviderKeys(keysData.keys);
       setProviderFallbacks({
         current: fallbacksData.fallbacks,
@@ -130,19 +133,24 @@ export function useAdminHandlers(apiKey: string, t: any) {
       });
       setActiveFallbacks(fallbacksData.fallbacks || []);
     } catch (e) {
+      if (version !== configVersion.current) return;
       setConfigMessage({ text: e instanceof Error ? e.message : tRef.current.msgLoadConfigFailed, type: 'error' });
     } finally {
-      setOperationLoading(false);
+      if (version === configVersion.current) setOperationLoading(false);
     }
   }, [apiKey]);
 
   useEffect(() => {
+    configVersion.current++;
+    setProviderKeys(null);
+    setProviderFallbacks(null);
+    setNewKeyInput('');
+    setActiveFallbacks([]);
     setKeyTestResults({});
     if (selectedProvider && authenticated) {
       fetchProviderConfig(selectedProvider);
     } else {
-      setProviderKeys(null);
-      setProviderFallbacks(null);
+      setOperationLoading(false);
     }
   }, [selectedProvider, authenticated, fetchProviderConfig]);
 

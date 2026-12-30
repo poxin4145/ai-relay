@@ -87,6 +87,10 @@ export async function POST(request: NextRequest) {
         )
       : undefined;
 
+  if (body.createOnly === true && Object.hasOwn(await getAllProviders(true), name)) {
+    return Response.json({ error: { message: 'Provider ID already exists. Refresh and choose a new ID.', code: 409 } }, { status: 409 });
+  }
+
   let resolvedKeyStrategy: KeyPoolStrategy | undefined;
   if (isValidKeyPoolStrategy(body.keyStrategy)) {
     resolvedKeyStrategy = body.keyStrategy;

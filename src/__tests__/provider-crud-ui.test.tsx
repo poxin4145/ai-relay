@@ -5,7 +5,7 @@ import StepperIndicator from '@/app/admin/components/StepperIndicator';
 import CustomProviderModal, { includeVerifiedModel } from '@/app/admin/components/CustomProviderModal';
 import KeysTab from '@/app/admin/components/KeysTab';
 import ProviderConfigEditor from '@/app/admin/components/ProviderConfigEditor';
-import { getProviderStatusView } from '@/app/admin/components/ProviderTable';
+import ProviderTable, { getProviderStatusView } from '@/app/admin/components/ProviderTable';
 import {
   autoGenerateCustomProviderIdentity,
   buildDraftProviderFromForm,
@@ -272,13 +272,31 @@ describe('iteration one provider CRUD UI helpers', () => {
     });
   });
 
+  it('keeps saved custom providers and configured presets visible without unused presets', () => {
+    const row = { configured: false, modelPrefixes: [], keyCount: 0, availableKeys: 0 };
+    const html = renderToStaticMarkup(<ProviderTable data={{ providers: [
+      { ...row, id: 'a', name: 'SavedCustom', isCustom: true },
+      { ...row, id: 'b', name: 'ActivePreset', keyCount: 1, configured: true },
+      { ...row, id: 'c', name: 'UnusedPreset' },
+    ] } as any} lang="zh" apiKey="" t={{}} selectedProvider={null} setSelectedProvider={() => {}}
+      setEditingCustomProvider={() => {}} setCustomProviderModalOpen={() => {}} />);
+    expect(html).toContain('SavedCustom');
+    expect(html).toContain('ActivePreset');
+    expect(html).not.toContain('UnusedPreset');
+  });
+
+  it('assigns a new ID for another upstream on the same host', () => {
+    const existing = [{ id: 'example_com', isCustom: true }, { id: 'example_com_import', isCustom: true }];
+    expect(autoGenerateCustomProviderIdentity('https://api.example.com/v2', '', existing).id).toBe('example_com_import_2');
+  });
+
   it('maps validation slugs to actionable zh and en messages', () => {
     expect(formatValidationError('missing-api-key', 'zh')).toContain('API Key');
     expect(formatValidationError('invalid-base-url', 'en')).toContain('https://');
     expect(formatValidationError('invalid-base-url', 'en')).toContain('Ollama');
   });
 
-  it('renders zero-state quick-start cards in KeysTab when no provider has keys yet', () => {
+  it('keeps unused presets out of the provider list until expanded', () => {
     const html = renderToStaticMarkup(
       <KeysTab
         data={{
@@ -338,9 +356,9 @@ describe('iteration one provider CRUD UI helpers', () => {
       />
     );
 
-    expect(html).toContain('30 秒接入你的第一个 AI 供应商');
-    expect(html).toContain('第三方中转站');
-    expect(html).toContain('+ 添加密钥');
+    expect(html).toContain('显示内置模板');
+    expect(html).toContain('暂无上游');
+    expect(html).not.toContain('OpenAI');
   });
 
   it('renders minimalist single-key input with reveal toggle and bulk paste option in ProviderConfigEditor', () => {

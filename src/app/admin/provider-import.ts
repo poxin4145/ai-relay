@@ -104,7 +104,7 @@ export function formatProviderDisplayName(id: string): string {
 export function resolveImportedProviderId(rawId: string, providers: ProviderIdentity[]): string {
   const baseId = normalizeProviderId(rawId);
   const existing = providers.find((provider) => provider.id === baseId);
-  if (!existing || existing.isCustom) return baseId;
+  if (!existing) return baseId;
 
   const existingIds = new Set(providers.map((provider) => provider.id));
   let index = 2;
