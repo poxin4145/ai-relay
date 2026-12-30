@@ -165,7 +165,6 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
           if (signal.aborted) return;
           setBootstrapStatus({ checked: true, initialized: status.initialized,
             canBootstrap: Boolean(status.canBootstrap), storageBackend: String(status.storageBackend || 'none') });
-          if (!status.initialized && status.canBootstrap) setBootstrapKey(generateClientRandomKey());
           return;
         } catch {
           if (signal.aborted) return;
@@ -179,13 +178,14 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
   }, [isDemoRoute, setData, setAuthenticated, setLoading, setError]);
 
   const handleBootstrapSubmit = async () => {
+    if (bootstrapSubmitting || !bootstrapKey.trim()) return;
     setError('');
     setBootstrapSubmitting(true);
     try {
       const res = await fetch('/api/admin/bootstrap', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey: bootstrapKey.trim() || undefined }),
+        body: JSON.stringify({ apiKey: bootstrapKey.trim() }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -438,13 +438,18 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
 
           {bootstrapStatus.checked && !bootstrapStatus.initialized && bootstrapStatus.canBootstrap ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', width: '100%' }}>
-              <label style={{ fontSize: '0.82rem', color: '#cbd5e1', fontWeight: 600 }}>
+              <label htmlFor="initial-admin-key" style={{ fontSize: '0.82rem', color: '#cbd5e1', fontWeight: 600 }}>
                 {t.bootstrapKeyLabel}
               </label>
               <input
                 type="text"
+                id="initial-admin-key"
+                placeholder={lang === 'zh' ? '请手动输入管理员密钥' : 'Enter your own admin key'}
+                autoCapitalize="none"
+                autoCorrect="off"
+                disabled={bootstrapSubmitting}
                 value={bootstrapKey}
-                onChange={(e) => setBootstrapKey(e.target.value)}
+                onChange={(e) => { setBootstrapKey(e.target.value); setBootstrapCopied(false); }}
                 spellCheck={false}
                 autoComplete="off"
                 style={{
@@ -457,6 +462,7 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button
                   type="button"
+                  disabled={bootstrapSubmitting}
                   onClick={() => {
                     setBootstrapKey(generateClientRandomKey());
                     setBootstrapCopied(false);
@@ -471,10 +477,15 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(bootstrapKey).catch(() => {});
-                    setBootstrapCopied(true);
-                    setTimeout(() => setBootstrapCopied(false), 2500);
+                  disabled={!bootstrapKey.trim() || bootstrapSubmitting}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(bootstrapKey.trim());
+                      setBootstrapCopied(true);
+                      setTimeout(() => setBootstrapCopied(false), 2500);
+                    } catch {
+                      setError(lang === 'zh' ? '请长按输入框手动复制密钥' : 'Please copy the key manually.');
+                    }
                   }}
                   style={{
                     flex: 1, padding: '0.55rem 0.75rem', borderRadius: '8px',
