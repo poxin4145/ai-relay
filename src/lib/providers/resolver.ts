@@ -35,6 +35,7 @@ const MODEL_ALIASES: Record<string, string> = {
 export async function resolveModelAlias(model: string, forceRefresh = false): Promise<string> {
   const original = model;
   let requested = model.toLowerCase();
+  let exact = original;
   const seen = new Set<string>();
   try {
     const store = getDefaultConfigStore();
@@ -43,7 +44,8 @@ export async function resolveModelAlias(model: string, forceRefresh = false): Pr
       if (seen.has(requested)) return original;
       seen.add(requested);
       const next = config.aliases[requested] || MODEL_ALIASES[requested];
-      if (!next) return depth === 0 ? original : requested;
+      if (typeof next !== 'string' || !next) return exact;
+      exact = next;
       requested = next.toLowerCase();
     }
     return original;

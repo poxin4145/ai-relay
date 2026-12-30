@@ -265,13 +265,14 @@ export function inferModelMetadata(
       ? raw.displayName.trim()
       : id;
 
-  const pricing =
-    raw?.pricing && typeof raw.pricing === 'object'
-      ? {
-          input: Number(raw.pricing.input) || 0,
-          output: Number(raw.pricing.output) || 0,
-        }
-      : defaults.pricing;
+  // OpenRouter prompt/completion are USD per token, not USD per million.
+  const price = raw?.pricing as Record<string, unknown> | undefined;
+  const perToken = price?.prompt != null && price?.completion != null;
+  const values = perToken ? [price?.prompt, price?.completion] : [price?.input, price?.output];
+  const supplied = values.every(x => (typeof x === 'number' || (typeof x === 'string' && x.trim())) && Number.isFinite(Number(x)) && Number(x) >= 0);
+  const [input, output] = values.map(x => Number((Number(x) * (perToken ? 1e6 : 1)).toPrecision(12)));
+  const pricing = supplied ? { input, output } : defaults.pricing;
+  const pricingSource = supplied && raw?.pricingSource !== 'inferred' ? 'upstream' : 'inferred';
 
   return {
     id,
@@ -281,7 +282,7 @@ export function inferModelMetadata(
     supportsStream,
     supportsVision,
     supportsTools,
-    ...(pricing ? { pricing } : {}),
+    ...(pricing ? { pricing, pricingSource } : {}),
   };
 }
 

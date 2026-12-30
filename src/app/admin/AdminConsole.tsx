@@ -23,6 +23,7 @@ const SetupTab = dynamic(() => import('./components/SetupTab'), { ssr: false });
 const ProviderHealthTab = dynamic(() => import('./components/ProviderHealthTab'), { ssr: false });
 const UsageReportTab = dynamic(() => import('./components/UsageReportTab'), { ssr: false });
 const RequestLogsTab = dynamic(() => import('./components/RequestLogsTab'), { ssr: false });
+const ModelRoutingCenter = dynamic(() => import('./components/ModelRoutingCenter'), { ssr: false });
 const ModelAliasesTab = dynamic(() => import('./components/ModelAliasesTab'), { ssr: false });
 const SecurityTab = dynamic(() => import('./components/SecurityTab'), { ssr: false });
 const RoutingPolicyTab = dynamic(() => import('./components/RoutingPolicyTab'), { ssr: false });
@@ -1028,11 +1029,17 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
           />
         )}
         {activeTab === 'models' && (
+          <div style={{display:'grid', gap:16, gridTemplateColumns:'minmax(0,1fr)'}}>
+          {!demoMode && <ModelRoutingCenter apiKey={apiKey} lang={lang} onRefreshData={() => fetchData(true)} />}
+          <details open={demoMode}>
+          <summary style={{cursor:'pointer', padding:'12px 0'}}>{lang === 'zh' ? '模型别名、重命名与可见性' : 'Aliases and visibility'}</summary>
           <ModelAliasesTab
             apiKey={apiKey}
             providers={data?.providers || []}
             onRefreshData={() => fetchData(true)}
           />
+          </details>
+          </div>
         )}
         {activeTab === 'health' && (
           <ProviderHealthTab

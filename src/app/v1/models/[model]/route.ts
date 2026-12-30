@@ -1,3 +1,4 @@
+import { getModelRoutes } from '@/lib/admin/model-routes';
 import { modelsPublic } from '@/lib/admin/access-policy';
 // ============================================================
 // AI API Relay — GET /v1/models/:model
@@ -21,20 +22,24 @@ const RELAY_CREATED = Math.floor(Date.now() / 1000);
  * Find a specific model by ID (or alias-resolved ID) across all providers.
  */
 async function findModel(modelId: string): Promise<(ModelInfo & { owned_by: string; configured: boolean }) | null> {
-  const [aliasConfig, resolvedId, allProviders] = await Promise.all([
+  const pin = /^([^:]+)::(.+)$/.exec(modelId);
+  const rawId = pin?.[2] || modelId;
+  const [aliasConfig, resolvedId, allProviders, routes] = await Promise.all([
     getModelAliasConfig(),
-    resolveModelAlias(modelId),
-    getAllProviders(),
+    resolveModelAlias(rawId),
+    getAllProviders(), getModelRoutes(),
   ]);
   const hiddenModels = new Set(aliasConfig.hidden);
-  if (hiddenModels.has(modelId) || hiddenModels.has(resolvedId)) {
+  if (hiddenModels.has(rawId) || hiddenModels.has(modelId) || hiddenModels.has(resolvedId)) {
     return null;
   }
 
-  const entries = Object.entries(allProviders).sort(([, a], [, b]) =>
-    Number(!!b.isCustom) - Number(!!a.isCustom));
+  const rule = routes.rules[resolvedId];
+  const forced = pin?.[1] || (rule?.mode === 'fixed' ? rule.provider : null);
+  const entries = Object.entries(allProviders).filter(([id]) => !forced || id === forced)
+    .sort(([idA, a], [idB, b]) => Number(idB === rule?.provider) - Number(idA === rule?.provider) || Number(!!b.isCustom) - Number(!!a.isCustom));
   let fallback = null;
-  for (const targetId of modelId === resolvedId ? [modelId] : [modelId, resolvedId]) {
+  for (const targetId of rawId === resolvedId ? [rawId] : [rawId, resolvedId]) {
     for (const [providerId, config] of entries) {
       const found = catalogModels(config).find(m => m.id === targetId);
       if (!found) continue;

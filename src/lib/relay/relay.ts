@@ -6,6 +6,9 @@ import type { AnthropicMessagesRequest, ChatCompletionRequest, ResponsesAPIReque
 import type { RelayResult, ProviderConfig, ApiKey } from '../providers/types';
 import { resolveProvider, resolveCandidateProvidersFromData, parsePinnedProviderModel, getUpstreamUrl, getUpstreamResponsesUrl, getUpstreamGeminiUrl, isGeminiNativeProvider, resolveModelAlias, resolveFallbackModel, resolveUpstreamModel, getAllProviders } from '../providers';
 import { selectKey, markCooldown, markKeyStatus, recordKeySuccess, getKeyPool } from './key-pool';
+import { applyOpenRouterEndpoint } from './openrouter';
+import { modelPlan } from './model-plan';
+import { recordLatency } from '../smart-routing/latency-tracker';
 import { recordFailoverSaved } from './failover-stats';
 import { buildHeaders, shouldPreserveClientUserAgent, transformToAnthropic, transformAnthropicToOpenAI } from './transform';
 import { transformGeminiToOpenAI } from './gemini-transform';
@@ -353,7 +356,7 @@ export async function relayRequest(
   // Parallelize independent pre-flight lookups (runtime settings, provider resolution,
   // model alias, and smart-routing check) into a single concurrent batch.
   const maybePinned = body.model.includes('/') || body.model.includes('::');
-  const [, provider, resolvedAliasRaw, smartRoutingConfigured, preloadedProviders] = await Promise.all([
+  const [, defaultProvider, resolvedAliasRaw, smartRoutingConfigured, preloadedProviders] = await Promise.all([
     getRuntimeSettings().catch(() => {}),
     resolveProvider(body.model),
     resolveModelAlias(body.model),
@@ -379,6 +382,8 @@ export async function relayRequest(
     ? await resolveModelAlias(pinInfo.modelName)
     : resolvedAliasRaw;
 
+  const plan = await modelPlan(resolvedRequestedModel, pinInfo.pinnedProvider, apiType);
+  const provider = plan?.primary ?? defaultProvider;
   if (!provider) {
     throw new RelayError(
       `Unknown model: ${body.model}. Supported prefixes: gpt-, claude-, deepseek-, mimo-`,
@@ -416,9 +421,9 @@ export async function relayRequest(
 
   let effectiveProvider = provider;
   let allProvidersCache: Record<string, ProviderConfig> | null = preloadedProviders;
-  let precomputedFallbackNames: string[] | null = null;
+  let precomputedFallbackNames: string[] | null = plan?.fallbacks ?? null;
 
-  if (smartRoutingConfigured && !isPinned) {
+  if (smartRoutingConfigured && !isPinned && !plan) {
     try {
       const [routingDecision, allProviders] = await Promise.all([
         smartRoute(provider.name, resolvedRequestedModel),
@@ -560,7 +565,9 @@ export async function relayRequest(
           effectiveRawBody,
           passthroughHeaders,
           clientSignal,
-          true
+          true,
+          plan?.endpoint,
+          plan || isPinned ? resolvedRequestedModel : undefined
         )
       );
       if (primaryResult.result) {
@@ -631,7 +638,7 @@ export async function relayRequest(
     // Supported fallback to non-Anthropic format via request translation.
 
     const fbResult = await withConcurrency(
-      () => tryProviderWithRetries(fbProvider, fbBody, fbKey, fbMaxRetries, apiType, smartRoutingConfigured, userAgent, undefined, passthroughHeaders, clientSignal)
+      () => tryProviderWithRetries(fbProvider, fbBody, fbKey, fbMaxRetries, apiType, smartRoutingConfigured, userAgent, undefined, passthroughHeaders, clientSignal, false, undefined, plan ? resolvedRequestedModel : undefined)
     );
     if (fbResult.result) {
       recordFailoverSaved({
@@ -676,7 +683,9 @@ async function tryProviderWithRetries(
   rawBody?: string,
   passthroughHeaders?: Record<string, string>,
   clientSignal?: AbortSignal,
-  skipFirstRateLimit = false
+  skipFirstRateLimit = false,
+  endpoint?: string,
+  exactModel?: string
 ): Promise<{ result: RelayResult | null; lastError: Error | null }> {
   let currentKey = initialKey;
   let lastError: Error | null = null;
@@ -693,8 +702,7 @@ async function tryProviderWithRetries(
   }
 
   // Resolve target model, alias, and upstream mapping once per provider (not per retry).
-  const targetModel = await resolveFallbackModel(body.model, provider.name);
-  const resolvedAlias = await resolveModelAlias(targetModel);
+  const resolvedAlias = exactModel ?? await resolveModelAlias(await resolveFallbackModel(body.model, provider.name));
   const resolvedModel = resolveUpstreamModel(resolvedAlias, provider);
 
   const alreadyIncludesUsage =
@@ -705,7 +713,7 @@ async function tryProviderWithRetries(
     apiType === 'chat' && !!body.stream && !isAnthropic && !isCloudflareSync() && !alreadyIncludesUsage;
 
   const rawPayload =
-    rawBody &&
+    (endpoint ? undefined : rawBody) &&
     isRawForwardEligible({
       apiType,
       isAnthropicProvider: isAnthropic,
@@ -748,6 +756,8 @@ async function tryProviderWithRetries(
       requestBody = isAnthropic ? transformToAnthropic(bodyWithResolvedModel as ChatCompletionRequest) : bodyWithResolvedModel;
     }
   }
+
+  if (endpoint) requestBody = applyOpenRouterEndpoint(requestBody, endpoint);
 
   let url: string;
   try {
@@ -913,6 +923,8 @@ async function tryProviderWithRetries(
 
       if (smartRoutingConfigured) {
         recordProviderResult(provider.name, true, latencyMs, upstreamResponse.status);
+      } else if (upstreamResponse.ok) {
+        recordLatency(provider.name, latencyMs, true, upstreamResponse.status);
       }
 
       // NOTE: Usage tracking is done in the route handler, not here.

@@ -1,3 +1,4 @@
+import { getModelRoutes } from '@/lib/admin/model-routes';
 import { modelsPublic } from '@/lib/admin/access-policy';
 // ============================================================
 // AI API Relay — GET /v1/models
@@ -22,7 +23,7 @@ const RELAY_CREATED = Math.floor(Date.now() / 1000);
  * Build the full models list from provider registry.
  */
 async function getAllModels(): Promise<Array<ModelInfo & { owned_by: string; configured: boolean }>> {
-  const allProviders = await getAllProviders();
+  const [allProviders, routes] = await Promise.all([getAllProviders(), getModelRoutes()]);
   await initAllKeyPools(allProviders);
   const poolStats = getKeyPoolStats();
 
@@ -33,7 +34,13 @@ async function getAllModels(): Promise<Array<ModelInfo & { owned_by: string; con
   for (const [providerId, config] of entries) {
     if (!poolStats[providerId]?.available) continue;
     for (const model of catalogModels(config)) {
-      if (!models.has(model.id)) {
+      if (routes.expand) {
+        const id = `${providerId}::${model.id}`;
+        models.set(id, { ...model, id, displayName: `${model.displayName} · ${config.displayName}`, owned_by: providerId, configured: true });
+      }
+      const rule = routes.rules[model.id];
+      if (rule?.mode === 'fixed' && rule.provider !== providerId) continue;
+      if (!models.has(model.id) || rule?.provider === providerId) {
         models.set(model.id, { ...model, owned_by: providerId, configured: true });
       }
     }
@@ -65,8 +72,15 @@ export async function GET(request: NextRequest) {
     getAllModels(),
     getModelAliasConfig(),
   ]);
+  const listed = new Map(allModels.map(m => [m.id, m]));
+  for (const [alias, target] of Object.entries(aliasConfig.aliases)) {
+    const model = listed.get(target);
+    if (model && !listed.has(alias) && !aliasConfig.hidden.includes(target)) {
+      allModels.push({...model, id: alias, displayName: alias});
+    }
+  }
   const hiddenModels = new Set(aliasConfig.hidden);
-  const visibleModels = allModels.filter((model) => !hiddenModels.has(model.id));
+  const visibleModels = allModels.filter((model) => !hiddenModels.has(model.id) && !hiddenModels.has(model.id.replace(/^[^:]+::/, '')));
 
   // OpenAI-compatible response format
   return Response.json({

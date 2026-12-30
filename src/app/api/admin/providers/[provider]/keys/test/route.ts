@@ -3,8 +3,11 @@
 // POST /api/admin/providers/:provider/keys/test
 // ============================================================
 
+import { applyOpenRouterEndpoint, isOpenRouter, isOpenRouterTag } from '@/lib/relay/openrouter';
+import { recordLatency } from '@/lib/smart-routing/latency-tracker';
 import { NextRequest } from 'next/server';
 import { requireAdminAuth, getManagedKeys, tryDecodeBase64 } from '@/lib/admin';
+import { selectKey } from '@/lib/relay/key-pool';
 import { hashKey } from '@/lib/relay';
 import { getAllProviders } from '@/lib/providers';
 import { buildHeaders, transformToAnthropic } from '@/lib/relay/transform';
@@ -83,7 +86,7 @@ export async function POST(request: NextRequest, { params }: { params: Params })
   if (authErr) return authErr;
 
   const { provider: providerName } = await params;
-  let body: { key?: string; hash?: string; model?: string; prompt?: string; providerConfig?: any };
+  let body: { endpoint?: string; key?: string; hash?: string; model?: string; prompt?: string; providerConfig?: any };
   try {
     body = await request.json();
   } catch {
@@ -133,6 +136,8 @@ export async function POST(request: NextRequest, { params }: { params: Params })
       );
     }
     testKey = match;
+  } else if (!body.providerConfig && existingProvider) {
+    testKey = (await selectKey(existingProvider))?.key || '';
   } else {
     // Default to the first configured key in the provider's key pool
     const managed = await getManagedKeys(providerName);
@@ -185,7 +190,11 @@ export async function POST(request: NextRequest, { params }: { params: Params })
     messages: [{ role: 'user', content: customPrompt || 'ping' }],
     max_tokens: customPrompt ? 128 : 1,
   };
-  const requestBody = isAnthropic ? transformToAnthropic(testBody) : testBody;
+  if (body.endpoint && (!isOpenRouterTag(body.endpoint) || provider.headerFormat !== 'openai' || !isOpenRouter({baseUrl: primaryUrl}))) {
+    return Response.json({ error: { message: 'Invalid OpenRouter endpoint' } }, {status: 400});
+  }
+  const requestBody = body.endpoint ? applyOpenRouterEndpoint(testBody, body.endpoint)
+    : isAnthropic ? transformToAnthropic(testBody) : testBody;
 
   let lastFailure: { status?: number; error: string } | null = null;
   const startedAt = Date.now();
@@ -221,9 +230,12 @@ export async function POST(request: NextRequest, { params }: { params: Params })
       }
 
       if (upstreamResponse.ok && parsed && isValidTestPayload(provider, parsed)) {
+        const latencyMs = Date.now() - startedAt;
+        if (!body.providerConfig && existingProvider) recordLatency(providerName, latencyMs, true, upstreamResponse.status);
         if (!customPrompt) {
           return Response.json({
             valid: true,
+            latencyMs,
             model: targetModel,
             ...(url === fallbackUrl ? { baseUrl: url.slice(0, -'/chat/completions'.length) } : {}),
             userAgent: userAgent ?? null,

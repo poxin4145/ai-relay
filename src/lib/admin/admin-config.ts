@@ -1219,6 +1219,8 @@ export async function deleteCustomProvider(name: string): Promise<void> {
     ...Object.keys(PROVIDERS),
     ...Object.keys(custom),
   ]));
+  const { removeProviderRoutes } = await import('./model-routes');
+  await removeProviderRoutes(name);
   delete custom[name];
   await kv.set('admin:custom_providers', JSON.stringify(custom));
 
