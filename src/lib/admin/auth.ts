@@ -31,7 +31,7 @@ export function getRelayAdminKeys(): string[] {
  * (neither env nor bootstrapped storage), or 401 if the provided token is missing/invalid.
  */
 export async function requireAdminAuth(request: Request): Promise<Response | null> {
-  const validKeys = await getEffectiveRelayAdminKeys();
+  const validKeys = await getEffectiveRelayAdminKeys().catch(() => [] as string[]);
   if (validKeys.length === 0) {
     return Response.json(
       {

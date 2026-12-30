@@ -147,13 +147,13 @@ describe('Zero-Env First-Time Bootstrap Auth & Admin Runtime Settings', () => {
       expect(res.status).toBe(409);
     });
 
-    it('rejects weak or malformed custom keys with 400 and returns 503 when no storage is configured', async () => {
+    it('rejects malformed custom keys with 400 and returns 503 when no storage is configured', async () => {
       const { POST } = await import('@/app/api/admin/bootstrap/route');
 
       const shortRes = await POST(
         new NextRequest('http://localhost/api/admin/bootstrap', {
           method: 'POST',
-          body: JSON.stringify({ apiKey: 'short' }),
+          body: JSON.stringify({ apiKey: 'bad key' }),
         })
       );
       expect(shortRes.status).toBe(400);

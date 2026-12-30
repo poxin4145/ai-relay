@@ -450,9 +450,9 @@ export async function POST(request: NextRequest) {
     return new Response(
       JSON.stringify({
         error: {
-          message: 'Invalid API key. Provide a valid key in the Authorization header.',
+          message: 'Invalid relay client key. Use a client key, not a provider key.',
           type: 'authentication_error',
-          code: 401,
+          code: 'relay_invalid_key',
         },
       }),
       { status: 401, headers: { 'Content-Type': 'application/json' } }

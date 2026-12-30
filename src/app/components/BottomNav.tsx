@@ -13,7 +13,7 @@
 import { useState, useEffect } from 'react';
 import { BottomSheet } from './BottomSheet';
 
-export type TabId = 'setup' | 'overview' | 'keys' | 'models' | 'health' | 'routingPolicy' | 'security' | 'usage' | 'logs' | 'tools' | 'webhooks';
+export type TabId = 'setup' | 'overview' | 'keys' | 'models' | 'health' | 'routingPolicy' | 'security' | 'usage' | 'logs' | 'access' | 'tools' | 'webhooks';
 
 interface NavItem {
   id: TabId;
@@ -32,6 +32,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'security', icon: '🛡️', label: '安全',   group: 'secondary' },
   { id: 'models',  icon: '🤖', label: '模型',   group: 'secondary' },
   { id: 'logs',    icon: '📋', label: '日志',   group: 'secondary' },
+  { id: 'access', icon: '🎟️', label: '令牌管理', group: 'secondary' },
   { id: 'tools',   icon: '🛠️', label: '工具',   group: 'secondary' },
   { id: 'webhooks', icon: '🔔', label: 'Webhook', group: 'secondary' },
 ];

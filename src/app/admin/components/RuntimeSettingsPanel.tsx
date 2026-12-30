@@ -4,7 +4,6 @@ import { adminApiUrl } from '../lib/api-url';
 import React, { useCallback, useEffect, useState } from 'react';
 
 interface RuntimeSettingsData {
-  extraClientKeys?: string[];
   cronSecret?: string | null;
   upstreamTimeoutMs?: number | null;
   fallbackOnTimeout?: boolean | null;
@@ -52,17 +51,6 @@ interface Props {
   lang: 'zh' | 'en';
 }
 
-function generateClientKey(): string {
-  const bytes = new Uint8Array(20);
-  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
-    window.crypto.getRandomValues(bytes);
-  }
-  const hex = Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-  return `sk-relay-${hex}`;
-}
-
 export default function RuntimeSettingsPanel({ apiKey, lang }: Props) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -70,9 +58,6 @@ export default function RuntimeSettingsPanel({ apiKey, lang }: Props) {
   const [defaults, setDefaults] = useState<EnvDefaults | null>(null);
 
   // Form state
-  const [extraClientKeys, setExtraClientKeys] = useState<string[]>([]);
-  const [newClientKey, setNewClientKey] = useState('');
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [upstreamTimeoutMs, setUpstreamTimeoutMs] = useState('');
   const [fallbackOnTimeout, setFallbackOnTimeout] = useState<'default' | 'true' | 'false'>('default');
   const [maxConcurrent, setMaxConcurrent] = useState('');
@@ -106,7 +91,6 @@ export default function RuntimeSettingsPanel({ apiKey, lang }: Props) {
       const json = (await res.json()) as { settings: RuntimeSettingsData; defaults: EnvDefaults };
       const s = json.settings || {};
       setDefaults(json.defaults || null);
-      setExtraClientKeys(Array.isArray(s.extraClientKeys) ? s.extraClientKeys : []);
       setUpstreamTimeoutMs(s.upstreamTimeoutMs !== undefined && s.upstreamTimeoutMs !== null ? String(s.upstreamTimeoutMs) : '');
       setFallbackOnTimeout(typeof s.fallbackOnTimeout === 'boolean' ? String(s.fallbackOnTimeout) as 'true' | 'false' : 'default');
       setMaxConcurrent(s.maxConcurrent !== undefined && s.maxConcurrent !== null ? String(s.maxConcurrent) : '');
@@ -136,12 +120,11 @@ export default function RuntimeSettingsPanel({ apiKey, lang }: Props) {
     }
   }, [apiKey, loadSettings]);
 
-  const handleSave = async (overrideKeys?: string[]) => {
+  const handleSave = async () => {
     setSaving(true);
     setMessage(null);
     try {
       const payload: Record<string, unknown> = {
-        extraClientKeys: overrideKeys ?? extraClientKeys,
         upstreamTimeoutMs: upstreamTimeoutMs.trim() === '' ? null : Number(upstreamTimeoutMs.trim()),
         fallbackOnTimeout: fallbackOnTimeout === 'default' ? null : fallbackOnTimeout === 'true',
         maxConcurrent: maxConcurrent.trim() === '' ? null : Number(maxConcurrent.trim()),
@@ -185,24 +168,6 @@ export default function RuntimeSettingsPanel({ apiKey, lang }: Props) {
     }
   };
 
-  const handleAddClientKey = async () => {
-    const candidate = newClientKey.trim() || generateClientKey();
-    if (candidate.length < 8) {
-      setMessage({ type: 'err', text: isZh ? '客户端密钥至少 8 位' : 'Client key must be at least 8 characters' });
-      return;
-    }
-    const next = Array.from(new Set([...extraClientKeys, candidate]));
-    setExtraClientKeys(next);
-    setNewClientKey('');
-    await handleSave(next);
-  };
-
-  const handleRemoveClientKey = async (keyToRemove: string) => {
-    const next = extraClientKeys.filter((k) => k !== keyToRemove);
-    setExtraClientKeys(next);
-    await handleSave(next);
-  };
-
   const inputStyle: React.CSSProperties = {
     width: '100%',
     padding: '0.55rem 0.75rem',
@@ -239,95 +204,6 @@ export default function RuntimeSettingsPanel({ apiKey, lang }: Props) {
         <div style={{ color: '#94a3b8', fontSize: '0.88rem' }}>{isZh ? '加载配置中...' : 'Loading settings...'}</div>
       ) : (
         <>
-          {/* Managed Extra Client API Keys */}
-          <div style={{
-            padding: '1rem',
-            borderRadius: '10px',
-            backgroundColor: 'rgba(255, 255, 255, 0.025)',
-            border: '1px solid rgba(255, 255, 255, 0.07)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.75rem',
-          }}>
-            <div style={{ fontSize: '0.88rem', fontWeight: 600, color: '#e2e8f0' }}>
-              {isZh ? '🔑 额外客户端调用密钥（/v1/* 多端分发）' : '🔑 Additional Client API Keys (/v1/*)'}
-            </div>
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <input
-                type="text"
-                value={newClientKey}
-                onChange={(e) => setNewClientKey(e.target.value)}
-                placeholder={isZh ? '留空点击添加将自动生成随机 sk-relay-... 密钥' : 'Leave blank to auto-generate sk-relay-... key'}
-                style={{ ...inputStyle, flex: 1, minWidth: '220px', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}
-              />
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleAddClientKey}
-                style={{
-                  padding: '0.55rem 1rem',
-                  borderRadius: '8px',
-                  border: 'none',
-                  backgroundColor: '#2563eb',
-                  color: '#fff',
-                  fontSize: '0.85rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                {isZh ? '+ 生成 / 添加密钥' : '+ Generate / Add Key'}
-              </button>
-            </div>
-            {extraClientKeys.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-                {extraClientKeys.map((k) => (
-                  <div
-                    key={k}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '0.5rem',
-                      padding: '0.45rem 0.65rem',
-                      borderRadius: '8px',
-                      backgroundColor: 'rgba(0, 0, 0, 0.25)',
-                      border: '1px solid rgba(255, 255, 255, 0.06)',
-                    }}
-                  >
-                    <code style={{ fontSize: '0.8rem', color: '#cbd5e1', wordBreak: 'break-all' }}>{k}</code>
-                    <div style={{ display: 'flex', gap: '0.4rem', flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(k).catch(() => {});
-                          setCopiedKey(k);
-                          setTimeout(() => setCopiedKey(null), 2000);
-                        }}
-                        style={{
-                          padding: '0.25rem 0.55rem', borderRadius: '6px', border: '1px solid rgba(59,130,246,0.35)',
-                          backgroundColor: 'rgba(59,130,246,0.12)', color: '#93c5fd', fontSize: '0.76rem', cursor: 'pointer',
-                        }}
-                      >
-                        {copiedKey === k ? '✓' : (isZh ? '复制' : 'Copy')}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => handleRemoveClientKey(k)}
-                        style={{
-                          padding: '0.25rem 0.55rem', borderRadius: '6px', border: '1px solid rgba(239,68,68,0.35)',
-                          backgroundColor: 'rgba(239,68,68,0.12)', color: '#fca5a5', fontSize: '0.76rem', cursor: 'pointer',
-                        }}
-                      >
-                        {isZh ? '吊销' : 'Revoke'}
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
           {/* Core Operational Settings Grid */}
           <div style={{
             display: 'grid',

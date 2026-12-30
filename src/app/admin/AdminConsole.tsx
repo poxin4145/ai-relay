@@ -16,6 +16,7 @@ import { adminApiUrl } from './lib/api-url';
 // avoiding eager recharts/d3 + all 11 tabs on login screen and first tab render).
 const OverviewTab = dynamic(() => import('./components/OverviewTab'), { ssr: false });
 const KeysTab = dynamic(() => import('./components/KeysTab'), { ssr: false });
+const AccessKeysTab = dynamic(() => import('./components/AccessKeysTab'), { ssr: false });
 const ToolsTab = dynamic(() => import('./components/ToolsTab'), { ssr: false });
 const WebhooksTab = dynamic(() => import('./components/WebhooksTab'), { ssr: false });
 const SetupTab = dynamic(() => import('./components/SetupTab'), { ssr: false });
@@ -209,7 +210,7 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
     } else {
       checkBootstrap();
     }
-  }, [isDemoRoute, setData, setAuthenticated, setLoading]);
+  }, [isDemoRoute, setData, setAuthenticated, setLoading, setError]);
 
   const handleBootstrapSubmit = async () => {
     setError('');
@@ -516,13 +517,13 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
               <button
                 type="button"
                 onClick={handleBootstrapSubmit}
-                disabled={bootstrapSubmitting || bootstrapKey.trim().length < 12}
+                disabled={bootstrapSubmitting || !bootstrapKey.trim()}
                 style={{
                   width: '100%', padding: '0.82rem 1.5rem', borderRadius: '8px', border: 'none',
                   background: 'linear-gradient(135deg, #2563eb, #7c3aed)', color: 'white',
                   fontSize: '0.98rem', fontWeight: 700,
                   cursor: bootstrapSubmitting ? 'wait' : 'pointer',
-                  opacity: bootstrapSubmitting || bootstrapKey.trim().length < 12 ? 0.6 : 1,
+                  opacity: bootstrapSubmitting || !bootstrapKey.trim() ? 0.6 : 1,
                   transition: 'all 0.2s'
                 }}
               >
@@ -937,6 +938,8 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
         >
           {t.tabKeys}
         </button>
+        {!demoMode && <button className={`tab-btn ${activeTab === 'access' ? 'active' : ''}`}
+          onClick={() => setActiveTab('access')}>{lang === 'zh' ? '🎟️ 令牌管理' : '🎟️ Access keys'}</button>}
         <button
           className={`tab-btn ${activeTab === 'routingPolicy' ? 'active' : ''}`}
           onClick={() => setActiveTab('routingPolicy')}
@@ -1121,6 +1124,13 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
             demoMode={demoMode}
           />
         )}
+        {activeTab === 'access' && (demoMode ? <p>Demo · Read only</p> : (
+          <AccessKeysTab apiKey={apiKey} lang={lang} onAdminChanged={key => {
+            setApiKey(key);
+            setJustBootstrappedKey(null);
+            localStorage.setItem('airelay_admin_key', key);
+          }} />
+        ))}
         {activeTab === 'tools' && (
           <ToolsTab
             apiKey={apiKey}

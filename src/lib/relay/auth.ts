@@ -1,3 +1,4 @@
+import { signingOverride } from '../admin/access-policy';
 // ============================================================
 // AI API Relay — Auth Validation (Edge / CF Workers / Node)
 // ============================================================
@@ -61,7 +62,7 @@ function base64urlDecode(str: string): string {
   return SHARED_TEXT_DECODER.decode(bytes);
 }
 
-import { getBootstrappedApiKey, getEffectiveRelayApiKeys, getEnvRelayApiKeys } from '../admin/bootstrap-auth';
+import { getBootstrappedApiKey, getEffectiveRelayApiKeys } from '../admin/bootstrap-auth';
 
 /**
  * Get the signing secret for generating/validating temporary keys.
@@ -72,6 +73,10 @@ import { getBootstrappedApiKey, getEffectiveRelayApiKeys, getEnvRelayApiKeys } f
 async function getSigningSecret(): Promise<string | null> {
   const secret = process.env.RELAY_SIGNING_SECRET?.trim();
   if (secret) return secret;
+
+  // Rotated credentials must not leave old logins as temporary-token signers.
+  const privateSigner = await signingOverride();
+  if (privateSigner) return privateSigner;
 
   // Fallback to first admin key
   const adminKeys = (process.env.RELAY_ADMIN_KEY || '')
@@ -222,13 +227,8 @@ export async function validateAuth(request: Request): Promise<boolean> {
     return await validateTempKey(token);
   }
 
-  // Fast path: check env RELAY_API_KEY without blocking on runtime-settings storage I/O.
-  const envKeys = getEnvRelayApiKeys();
-  if (envKeys.length > 0 && constantTimeIncludes(envKeys, token)) {
-    return true;
-  }
-
-  const validKeys = await getEffectiveRelayApiKeys();
+  // Base keys can be retired by an explicit client rotation.
+  const validKeys = await getEffectiveRelayApiKeys().catch(() => [] as string[]);
   if (validKeys.length === 0) return false;
   return constantTimeIncludes(validKeys, token);
 }

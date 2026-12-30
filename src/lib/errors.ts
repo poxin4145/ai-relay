@@ -11,6 +11,7 @@ export type ErrorType =
   | 'invalid_request_error'  // 400 — malformed request
   | 'rate_limit_error'       // 429 — quota exceeded
   | 'server_error'           // 500 — internal error
+  | 'upstream_auth_error'
   | 'upstream_error'         // 502 — upstream provider failure
   | 'not_found_error'        // 404 — resource not found
   | 'client_closed_request'; // 499 — client disconnected before response
@@ -40,7 +41,7 @@ export class RelayError extends Error {
         error: {
           message: this.message,
           type: this.type,
-          code: this.status,
+          code: this.type === 'upstream_auth_error' ? this.type : this.status,
         },
       }),
       {

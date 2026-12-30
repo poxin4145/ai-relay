@@ -1,3 +1,4 @@
+import { modelsPublic } from '@/lib/admin/access-policy';
 // ============================================================
 // AI API Relay — GET /v1/models
 //
@@ -50,11 +51,11 @@ export async function GET(request: NextRequest) {
   const authHeader = request.headers.get('authorization') || request.headers.get('x-api-key');
 
   // If auth is provided, validate it; otherwise allow unauthenticated access
-  if (authHeader) {
+  if (authHeader || request.headers.has('x-goog-api-key') || !(await modelsPublic().catch(() => false))) {
     const isValid = await validateAuth(request);
     if (!isValid) {
       return Response.json(
-        { error: { message: 'Invalid API key.', type: 'invalid_request_error', code: 401 } },
+        { error: { message: 'Invalid relay client key. Use a client key, not a provider key.', type: 'authentication_error', code: 'relay_invalid_key' } },
         { status: 401 }
       );
     }

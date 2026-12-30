@@ -1,3 +1,4 @@
+import { validKey } from './access-policy';
 // ============================================================
 // AI API Relay — Admin Runtime Settings (Zero-Redeploy Config)
 // ============================================================
@@ -19,6 +20,8 @@ const RUNTIME_SETTINGS_ERROR_TTL_MS = 3_000;
 export interface RuntimeSettings {
   /** Additional client API keys accepted by `/v1/*` (managed in Admin UI). */
   extraClientKeys?: string[];
+  disabledClientKeys?: string[];
+  replaceBaseClients?: boolean;
   /** Override `CRON_SECRET` for `/api/cron/*`. */
   cronSecret?: string | null;
   /** Override `RELAY_UPSTREAM_TIMEOUT_MS` (0 = disabled, >= 1000ms). */
@@ -95,16 +98,19 @@ export function __resetRuntimeSettingsCacheForTests(): void {
   g.__aiRelayRuntimeSettingsD1KvChecked = false;
 }
 
-function parseSettings(raw: unknown): RuntimeSettings {
+function parseSettings(raw: unknown, strict = false): RuntimeSettings {
   if (!raw) return {};
   try {
     const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      if (strict) throw new Error('Invalid settings');
       return {};
     }
     const obj = parsed as Record<string, unknown>;
     const out: RuntimeSettings = {};
 
+    if (obj.replaceBaseClients === true) out.replaceBaseClients = true;
+    if (Array.isArray(obj.disabledClientKeys)) out.disabledClientKeys = obj.disabledClientKeys.filter(validKey);
     if (Array.isArray(obj.extraClientKeys)) {
       out.extraClientKeys = Array.from(
         new Set(
@@ -177,11 +183,12 @@ function parseSettings(raw: unknown): RuntimeSettings {
     }
     return out;
   } catch {
+    if (strict) throw new Error('Invalid settings');
     return {};
   }
 }
 
-export async function getRuntimeSettings(forceRefresh = false): Promise<RuntimeSettings> {
+export async function getRuntimeSettings(forceRefresh = false, strict = false): Promise<RuntimeSettings> {
   const g = globalThis as GlobalWithSettingsCache;
   // Never share inflight I/O promises across concurrent Cloudflare Worker requests
   // (violates workerd IoContext isolation). Plain parsed-data cache remains safe.
@@ -211,7 +218,7 @@ export async function getRuntimeSettings(forceRefresh = false): Promise<RuntimeS
             .bind(RUNTIME_SETTINGS_KEY)
             .first<{ value: string }>();
           if (row?.value) {
-            const parsed = parseSettings(row.value);
+            const parsed = parseSettings(row.value, strict);
             g.__aiRelayRuntimeSettingsD1KvChecked = true;
             setSettingsCache(parsed, RUNTIME_SETTINGS_TTL_MS);
             return parsed;
@@ -225,6 +232,7 @@ export async function getRuntimeSettings(forceRefresh = false): Promise<RuntimeS
           g.__aiRelayRuntimeSettingsD1KvChecked = true;
         }
       } catch {
+        if (strict) throw new Error('Access storage unavailable');
         hadError = true;
         // Fall through to KV only when D1 read failed
       }
@@ -234,11 +242,12 @@ export async function getRuntimeSettings(forceRefresh = false): Promise<RuntimeS
       const kv = await getKV();
       if (kv) {
         const raw = await kv.get(RUNTIME_SETTINGS_KEY);
-        const parsed = parseSettings(raw);
+        const parsed = parseSettings(raw, strict);
         setSettingsCache(parsed, RUNTIME_SETTINGS_TTL_MS);
         return parsed;
       }
     } catch {
+      if (strict) throw new Error('Access storage unavailable');
       hadError = true;
       // Non-fatal: fall back to empty overrides (env defaults)
     }
@@ -263,31 +272,14 @@ export async function getRuntimeSettings(forceRefresh = false): Promise<RuntimeS
 export function validateRuntimeSettingsPatch(input: Record<string, unknown>): RuntimeSettings {
   const patch: RuntimeSettings = {};
 
-  if ('extraClientKeys' in input) {
-    if (input.extraClientKeys === null) {
-      patch.extraClientKeys = [];
-    } else if (!Array.isArray(input.extraClientKeys)) {
-      throw new Error('extraClientKeys must be an array of strings.');
-    } else {
-      const cleaned: string[] = [];
-      for (const item of input.extraClientKeys) {
-        if (typeof item !== 'string') throw new Error('Each client key must be a string.');
-        const trimmed = item.trim();
-        if (!trimmed) continue;
-        if (trimmed.length < 8 || trimmed.length > 128) {
-          throw new Error('Each client key must be between 8 and 128 characters.');
-        }
-        if (/[\s,]/.test(trimmed)) {
-          throw new Error('Client keys cannot contain whitespace or commas.');
-        }
-        cleaned.push(trimmed);
-      }
-      if (cleaned.length > 50) {
-        throw new Error('At most 50 managed client keys are allowed.');
-      }
-      patch.extraClientKeys = Array.from(new Set(cleaned));
-    }
+  for (const field of ['extraClientKeys', 'disabledClientKeys'] as const) {
+    if (!(field in input)) continue;
+    const keys = input[field] === null ? [] : input[field];
+    if (!Array.isArray(keys) || !keys.every(validKey)) throw new Error('Client keys must be nonempty printable ASCII without spaces, commas or reserved temporary prefix.');
+    if (keys.length > 50) throw new Error('At most 50 managed client keys are allowed.');
+    patch[field] = Array.from(new Set(keys));
   }
+  if (typeof input.replaceBaseClients === 'boolean') patch.replaceBaseClients = input.replaceBaseClients;
 
   if ('cronSecret' in input) {
     if (input.cronSecret === null || input.cronSecret === '') {
@@ -501,7 +493,7 @@ export function validateRuntimeSettingsPatch(input: Record<string, unknown>): Ru
 
 export async function saveRuntimeSettings(patchInput: Record<string, unknown>): Promise<RuntimeSettings> {
   const patch = validateRuntimeSettingsPatch(patchInput);
-  const current = await getRuntimeSettings(true);
+  const current = await getRuntimeSettings(true, true);
   const merged: RuntimeSettings = { ...current };
 
   for (const [key, val] of Object.entries(patch) as Array<[keyof RuntimeSettings, unknown]>) {
@@ -534,6 +526,7 @@ export async function saveRuntimeSettings(patchInput: Record<string, unknown>): 
   const kv = await getKV();
   if (kv) {
     await kv.set(RUNTIME_SETTINGS_KEY, serialized);
+    if (typeof kv.storagePath === 'string') await kv.flush();
     persisted = true;
   }
 

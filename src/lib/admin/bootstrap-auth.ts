@@ -1,3 +1,4 @@
+import { adminOverride, validKey } from './access-policy';
 // ============================================================
 // AI API Relay — First-Time Bootstrap Auth (Zero-Env Onboarding)
 // ============================================================
@@ -19,8 +20,6 @@ import { getRuntimeSettings } from './runtime-settings';
 
 export const BOOTSTRAP_STORAGE_KEY = 'admin:bootstrap:auth';
 const BOOTSTRAP_CACHE_TTL_MS = 60_000;
-const MIN_BOOTSTRAP_KEY_LENGTH = 12;
-const MAX_BOOTSTRAP_KEY_LENGTH = 128;
 
 export interface BootstrapAuthRecord {
   apiKey: string;
@@ -186,13 +185,16 @@ export async function getEffectiveRelayApiKeys(): Promise<string[]> {
     const bootstrapped = await getBootstrappedApiKey();
     if (bootstrapped) baseKeys.push(bootstrapped);
   }
-  const settings = await getRuntimeSettings();
+  const settings = await getRuntimeSettings(true, true);
+  if (settings.replaceBaseClients) baseKeys.length = 0;
   const extra = Array.isArray(settings.extraClientKeys) ? settings.extraClientKeys : [];
   if (extra.length === 0) return baseKeys;
   return Array.from(new Set([...baseKeys, ...extra]));
 }
 
 export async function getEffectiveRelayAdminKeys(): Promise<string[]> {
+  const rotated = await adminOverride();
+  if (rotated) return [rotated];
   const envAdminKeys = getEnvRelayAdminKeys();
   if (envAdminKeys.length > 0) return envAdminKeys;
 
@@ -263,19 +265,8 @@ function validateCandidateKey(rawKey?: string): string {
     throw new BootstrapError('apiKey must be a string.', 400, 'invalid_request');
   }
   const trimmed = rawKey.trim();
-  if (trimmed.length < MIN_BOOTSTRAP_KEY_LENGTH || trimmed.length > MAX_BOOTSTRAP_KEY_LENGTH) {
-    throw new BootstrapError(
-      `API key must be between ${MIN_BOOTSTRAP_KEY_LENGTH} and ${MAX_BOOTSTRAP_KEY_LENGTH} characters.`,
-      400,
-      'invalid_request'
-    );
-  }
-  if (/[\s,]/.test(trimmed)) {
-    throw new BootstrapError(
-      'API key cannot contain whitespace or commas.',
-      400,
-      'invalid_request'
-    );
+  if (!validKey(trimmed)) {
+    throw new BootstrapError('Use a nonempty printable ASCII key without whitespace, commas or reserved temporary prefix.', 400, 'invalid_request');
   }
   return trimmed;
 }

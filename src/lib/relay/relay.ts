@@ -645,6 +645,9 @@ export async function relayRequest(
     errors.push({ provider: fbProvider.displayName, error: fbResult.lastError?.message || 'unknown error' });
   }
 
+  if (errors.some(e => e.error === 'Auth failed — key invalid or expired')) {
+    throw new RelayError('Client key accepted. Upstream rejected credentials or model access. Check provider keys and permissions.', 'upstream_auth_error', 502);
+  }
   // All providers failed — report every error
   const detail = errors.map(e => `${e.provider}: ${e.error}`).join('; ');
   throw new RelayError(
