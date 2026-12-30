@@ -96,11 +96,7 @@ export default function LocalRelayConsole({ isDemoRoute = false }: { isDemoRoute
       setAdminKey('demo-readonly');
       return;
     }
-    const saved = localStorage.getItem('airelay_admin_key') || '';
-    if (saved) {
-      setAdminKey(saved);
-      setKeyInput(saved);
-    }
+    try { localStorage.removeItem('airelay_admin_key'); } catch { /* blocked storage */ }
   }, [isDemoRoute]);
 
   const fetchDevices = useCallback(async (tokenToUse: string) => {
@@ -126,8 +122,7 @@ export default function LocalRelayConsole({ isDemoRoute = false }: { isDemoRoute
       setAuthError('');
       if (data.demoMode || isDemoRoute) {
         setDemoMode(true);
-      } else {
-        localStorage.setItem('airelay_admin_key', tokenToUse);
+
       }
     } catch (err) {
       console.error('Failed to fetch devices:', err);

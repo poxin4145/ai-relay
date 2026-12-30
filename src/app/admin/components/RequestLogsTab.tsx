@@ -106,7 +106,7 @@ export default function RequestLogsTab({ t, apiKey, demoMode }: Props) {
   const fetchAndMerge = useCallback(async () => {
     setLoading(true);
     try {
-      const cached = apiKey || localStorage.getItem('airelay_admin_key');
+      const cached = apiKey;
       if (!cached && !demoMode) return;
 
       const max = getMaxEntries();

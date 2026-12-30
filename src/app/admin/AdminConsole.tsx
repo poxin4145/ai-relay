@@ -59,15 +59,8 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
   const [bootstrapSubmitting, setBootstrapSubmitting] = useState(false);
   const [justBootstrappedKey, setJustBootstrappedKey] = useState<string | null>(null);
   const [bannerCopied, setBannerCopied] = useState(false);
-  // Default to 'overview' on /demo or if user has configured admin key before; otherwise show 'setup' for first-time deployment
-  const [activeTab, setActiveTab] = useState<TabId>(() => {
-    if (isDemoRoute) return 'overview';
-    if (typeof window !== 'undefined') {
-      const hasConfigured = localStorage.getItem('airelay_admin_key');
-      return hasConfigured ? 'overview' : 'setup';
-    }
-    return 'setup';
-  });
+  const [activeTab, setActiveTab] = useState<TabId>('overview');
+  const [checkFailed, setCheckFailed] = useState(false);
   const [setupData, setSetupData] = useState<any>(null);
   const [providerHealthData, setProviderHealthData] = useState<any>(null);
   const [priorityRules, setPriorityRules] = useState<PriorityRule[]>([]);
@@ -133,7 +126,7 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
     localStorage.setItem('airelay_lang', newLang);
   };
 
-  // Restore cached API key on /admin, or initialize isolated /demo sandbox on /demo
+  // Check initialization without restoring credentials from previous visits.
   useEffect(() => {
     if (isDemoRoute) {
       setLoading(true);
@@ -156,60 +149,33 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
       return;
     }
 
-    const checkBootstrap = () => {
-      fetch('/api/admin/bootstrap', { cache: 'no-store' })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((status) => {
-          if (status && typeof status.initialized === 'boolean') {
-            setBootstrapStatus({
-              checked: true,
-              initialized: status.initialized,
-              canBootstrap: Boolean(status.canBootstrap),
-              storageBackend: String(status.storageBackend || 'none'),
-            });
-            if (!status.initialized && status.canBootstrap) {
-              setBootstrapKey((prev) => prev || generateClientRandomKey());
-            }
-          } else {
-            setBootstrapStatus((prev) => ({ ...prev, checked: true }));
-          }
-        })
-        .catch(() => {
-          setBootstrapStatus((prev) => ({ ...prev, checked: true }));
-        });
+    try { localStorage.removeItem('airelay_admin_key'); } catch { /* blocked storage */ }
+    const controller = new AbortController();
+    const { signal } = controller;
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) location.reload(); };
+    window.addEventListener('pageshow', restore);
+    // Retry only the read-only status check. Never replay setup or model requests.
+    const check = async () => {
+      for (let attempt = 0; attempt < 3 && !signal.aborted; attempt++) {
+        try {
+          const res = await fetch('/api/admin/bootstrap', { cache: 'no-store', signal });
+          if (!res.ok) throw Error('Status unavailable');
+          const status = await res.json();
+          if (typeof status?.initialized !== 'boolean') throw Error('Unexpected status');
+          if (signal.aborted) return;
+          setBootstrapStatus({ checked: true, initialized: status.initialized,
+            canBootstrap: Boolean(status.canBootstrap), storageBackend: String(status.storageBackend || 'none') });
+          if (!status.initialized && status.canBootstrap) setBootstrapKey(generateClientRandomKey());
+          return;
+        } catch {
+          if (signal.aborted) return;
+          if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
+        }
+      }
+      if (!signal.aborted) setCheckFailed(true);
     };
-
-    const cached = localStorage.getItem('airelay_admin_key');
-    if (cached) {
-      setApiKey(cached);
-      setLoading(true);
-      fetch('/api/admin', {
-        headers: { Authorization: `Bearer ${cached}` },
-        cache: 'no-store',
-      })
-        .then((res) => {
-          if (res.status === 401 || res.status === 503) {
-            localStorage.removeItem('airelay_admin_key');
-            checkBootstrap();
-            return;
-          }
-          return res.json();
-        })
-        .then((json) => {
-          if (json) {
-            setData(json);
-            setAuthenticated(true);
-            setBootstrapStatus((prev) => ({ ...prev, checked: true, initialized: true }));
-          }
-        })
-        .catch(() => {
-          localStorage.removeItem('airelay_admin_key');
-          checkBootstrap();
-        })
-        .finally(() => setLoading(false));
-    } else {
-      checkBootstrap();
-    }
+    void check();
+    return () => { controller.abort(); window.removeEventListener('pageshow', restore); };
   }, [isDemoRoute, setData, setAuthenticated, setLoading, setError]);
 
   const handleBootstrapSubmit = async () => {
@@ -232,7 +198,6 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
 
       const finalKey = String(json.apiKey || bootstrapKey.trim());
       setApiKey(finalKey);
-      localStorage.setItem('airelay_admin_key', finalKey);
       setJustBootstrappedKey(finalKey);
       setBootstrapStatus((prev) => ({ ...prev, initialized: true, canBootstrap: false }));
       setActiveTab('setup');
@@ -404,17 +369,26 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
     );
   }
 
+  if (!bootstrapStatus.checked) {
+    return <main style={{ display: 'grid', placeItems: 'center', minHeight: '100dvh', background: '#0f172a', color: '#e2e8f0' }}>
+      <div role="status" style={{ textAlign: 'center' }}>AI Relay
+        <p>{checkFailed ? t.failedFetch : lang === 'zh' ? '正在检查部署状态…' : 'Checking deployment…'}</p>
+        {checkFailed && <button onClick={() => location.reload()}>{lang === 'zh' ? '重新连接' : 'Retry'}</button>}
+      </div>
+    </main>;
+  }
+
   if (!authenticated) {
     return (
       <main style={{
         display: 'flex', flexDirection: 'column', alignItems: 'center',
-        justifyContent: 'center', minHeight: '100vh', padding: '2rem',
+        justifyContent: 'center', minHeight: '100dvh', padding: '1rem',
         position: 'relative',
         boxSizing: 'border-box'
       }}>
         <style dangerouslySetInnerHTML={{ __html: `
           body {
-            background: radial-gradient(circle at top, #1e293b, #09090b);
+            background: #0f172a;
             background-attachment: fixed;
             color: #e5e7eb;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -447,7 +421,7 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
           </button>
         </div>
 
-        <div className="glass-panel" style={{ maxWidth: !bootstrapStatus.initialized ? '480px' : '400px', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.35rem', boxShadow: '0 10px 40px rgba(0,0,0,0.5)' }}>
+        <div className="glass-panel" style={{ boxSizing: 'border-box', maxWidth: !bootstrapStatus.initialized ? '480px' : '400px', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.35rem', boxShadow: '0 10px 40px rgba(0,0,0,0.5)' }}>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.6rem', textAlign: 'center' }}>
             <LogoIcon size={48} />
             <h1 style={{ fontSize: '1.75rem', margin: 0, fontWeight: 700, color: '#fff' }}>
@@ -547,7 +521,8 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
                 placeholder={t.enterAdminKey}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && fetchData(true)}
+                autoComplete="off"
+                onKeyDown={(e) => e.key === 'Enter' && !loading && apiKey.trim() && fetchData(true)}
                 style={{
                   width: '100%', padding: '0.75rem 1rem', borderRadius: '8px',
                   border: '1px solid rgba(255, 255, 255, 0.08)', backgroundColor: 'rgba(0, 0, 0, 0.25)', color: '#e5e7eb',
@@ -558,7 +533,7 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
               />
               <button
                 onClick={() => fetchData(true)}
-                disabled={loading || !apiKey}
+                disabled={loading || !apiKey.trim()}
                 style={{
                   width: '100%', padding: '0.75rem 1.5rem', borderRadius: '8px', border: 'none',
                   backgroundColor: '#2563eb', color: 'white', fontSize: '1rem', fontWeight: 'bold',
@@ -582,32 +557,6 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
                     : error}
             </p>
           )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.8rem', color: '#94a3b8' }}>
-            <Link
-              href="/demo"
-              style={{
-                color: '#6ee7b7', textDecoration: 'none',
-                display: 'inline-flex', alignItems: 'center', gap: '0.3rem',
-              }}
-            >
-              🧪 {lang === 'zh' ? '免登录体验 Demo' : 'Live Demo'}
-            </Link>
-            <span style={{ opacity: 0.4 }}>·</span>
-            <a
-              href={GITHUB_REPO_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{
-                color: '#94a3b8', textDecoration: 'none',
-                display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-                transition: 'color 0.2s',
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.color = '#fbbf24'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.color = '#94a3b8'; }}
-            >
-              ⭐ MoyuFamily/ai-relay
-            </a>
-          </div>
         </div>
       </main>
     );
@@ -832,18 +781,9 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
           </div>
         </div>
         <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
-          <Link
-            href="/"
-            style={{
-              padding: '0.5rem 1rem', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)',
-              backgroundColor: 'rgba(255, 255, 255, 0.04)', color: '#d1d5db', textDecoration: 'none',
-              fontSize: '0.85rem', transition: 'all 0.2s'
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)'; e.currentTarget.style.color = '#fff'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.04)'; e.currentTarget.style.color = '#d1d5db'; }}
-          >
-            {t.navHome}
-          </Link>
+          {!demoMode && <button onClick={() => location.replace('/')} style={{ padding: '0.5rem 1rem', borderRadius: 8, background: '#1e293b', border: '1px solid #475569', color: '#fff', cursor: 'pointer' }}>
+            {lang === 'zh' ? '退出登录' : 'Sign out'}
+          </button>}
           <Link
             href={isDemoRoute ? '/demo/local-relay' : '/admin/local-relay'}
             style={{
@@ -1128,7 +1068,6 @@ export default function AdminConsole({ isDemoRoute = false, embedded = false }: 
           <AccessKeysTab apiKey={apiKey} lang={lang} onAdminChanged={key => {
             setApiKey(key);
             setJustBootstrappedKey(null);
-            localStorage.setItem('airelay_admin_key', key);
           }} />
         ))}
         {activeTab === 'tools' && (

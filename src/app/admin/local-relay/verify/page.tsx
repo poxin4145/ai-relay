@@ -13,10 +13,7 @@ function VerifyContent() {
   const [message, setMessage] = useState('');
 
   useEffect(() => {
-    const saved = localStorage.getItem('airelay_admin_key') || '';
-    if (saved) {
-      setAdminKey(saved);
-    }
+    try { localStorage.removeItem('airelay_admin_key'); } catch { /* blocked storage */ }
   }, []);
 
   const handleVerify = async (e: FormEvent<HTMLFormElement>) => {
@@ -49,7 +46,6 @@ function VerifyContent() {
 
       const payload = await res.json().catch(() => ({}));
       if (res.ok) {
-        localStorage.setItem('airelay_admin_key', token);
         setStatus('success');
         setMessage(`Device ${payload.device_id} verified successfully!`);
       } else {

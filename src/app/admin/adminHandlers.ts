@@ -91,7 +91,6 @@ export function useAdminHandlers(apiKey: string, t: any) {
       const json = await res.json();
       setData(json);
       setAuthenticated(true);
-      localStorage.setItem('airelay_admin_key', apiKey);
     } catch (e) {
       setError('failed_fetch');
     } finally {
